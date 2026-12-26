@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { closeFile, fileKey, NO_FILES, openFile } from "./openFiles";
+import { closeFile, fileKey, NO_FILES, openFile, renameFile } from "./openFiles";
 
 const paths = (s: { files: { path: string }[] }) => s.files.map(f => f.path);
 
@@ -40,4 +40,11 @@ test("a file and its changes are separate tabs", () => {
   expect(s.active).toBe(fileKey(s.files[1]));
   expect(closeFile(s, s.active!).active).toBe("a");
   expect(openFile(s, "a", { diff: "staged" }).files.map(f => f.diff)).toEqual([undefined, "staged"]);
+});
+test("a renamed sketch keeps its tab", () => {
+  const s = openFile(openFile(NO_FILES, "a", { keep: true, sketch: true }), "b", { keep: true });
+  expect(s.files[0].sketch).toBe(true);
+  expect(renameFile(s, "a", "c").files.map(f => f.path)).toEqual(["c", "b"]);
+  expect(renameFile(s, "a", "c").active).toBe("b");
+  expect(renameFile(openFile(s, "a", { sketch: true }), "a", "c").active).toBe("c");
 });

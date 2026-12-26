@@ -1,4 +1,4 @@
-// Dropping file paths onto a terminal. Two sources share it: files dragged in from the OS (Tauri's
+// Dropping file paths onto a terminal or a sketch. Two sources share it: files dragged in from the OS (Tauri's
 // native drop event, the only one that carries real paths) and rows of the file explorer panel.
 // The panel uses pointer events because HTML5 drag and drop is unavailable on Windows while the
 // native handler is enabled.
@@ -7,9 +7,9 @@ export const DROP_PATHS_EVENT = "xshell-drop-paths";
 const DRAG_THRESHOLD_PX = 6;
 
 export function dropPathsAt(x: number, y: number, paths: string[]): boolean {
-  const terminal = document.elementFromPoint(x, y)?.closest(".terminal-container");
-  if (!terminal || paths.length === 0) return false;
-  terminal.dispatchEvent(new CustomEvent(DROP_PATHS_EVENT, { detail: paths }));
+  const target = document.elementFromPoint(x, y)?.closest(".terminal-container, .sketch-pad");
+  if (!target || paths.length === 0) return false;
+  target.dispatchEvent(new CustomEvent(DROP_PATHS_EVENT, { detail: paths }));
   return true;
 }
 

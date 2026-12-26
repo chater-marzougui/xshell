@@ -6,7 +6,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
-import { GitBranch, ArrowUp, ArrowDown, RefreshCw, ChevronRight, ChevronDown, Plus, Minus, History, GitFork, Pencil, X as XIcon, Check, Search, AlertTriangle, Cloud, FolderTree, FileDiff, RotateCcw } from "lucide-react";
+import { GitBranch, ArrowUp, ArrowDown, RefreshCw, ChevronRight, ChevronDown, Plus, Minus, History, GitFork, Pencil, X as XIcon, Check, Search, AlertTriangle, Cloud, FolderTree, FileDiff, PencilRuler, RotateCcw } from "lucide-react";
 import { FileExplorerPanel, type ExplorerMode, type OpenPath } from "./FileExplorerPanel";
 import { FileViewer } from "./FileViewer";
 import { QuickOpen } from "./QuickOpen";
@@ -19,6 +19,8 @@ import { createTerminal, onAttention as listenForAttention, openLinkOnModifier }
 import { keyAction } from "../lib/terminalKeys";
 import { formatPaths } from "../lib/terminalPaths";
 import { DROP_PATHS_EVENT } from "../lib/pathDrag";
+import { blobToBase64 } from "../lib/blob";
+import { sketchOnImage } from "../lib/sketchPicture";
 import { fileIconUrl, plainFolderIconUrl } from "../lib/fileIcons";
 import "@xterm/xterm/css/xterm.css";
 import { detectMonoFontFamily, ensureMonoFontsLoaded } from "../lib/fonts";
@@ -38,17 +40,6 @@ const MAX_FONT_WEIGHT = 900;
 // Mirrors MAX_DROPPED_FILE_BYTES in src-tauri/src/lib.rs — checked here too so an
 // oversized clipboard image/drop never even gets read and base64-encoded.
 const MAX_DROPPED_FILE_BYTES = 25 * 1024 * 1024;
-
-// Native FileReader does the base64 encoding off the JS main thread — far cheaper than
-// building a JSON number array (~4x the byte count) or hand-rolling btoa over a big buffer.
-function blobToBase64(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve((reader.result as string).split(",")[1] ?? "");
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(blob);
-  });
-}
 
 // Default xterm bg per app theme. Exported so SettingsView's "Reset" button can fall
 // back to the right shade per theme, and so App.tsx can detect "user is on default"
@@ -263,6 +254,20 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
     terminalRef.current?.focus();
   }, []);
 
+  const addFilesToPrompt = useCallback((paths: string[]) => { containerRef.current?.dispatchEvent(new CustomEvent(DROP_PATHS_EVENT, { detail: paths })); }, []);
+  const openFilesRef = useRef(openFiles);
+  openFilesRef.current = openFiles;
+  const showSketch = useCallback((path: string) => setOpenFiles(s => openFile(s, path, { keep: true, sketch: true })), []);
+  // Back to the sketch that is open here, or a new one.
+  const openSketch = useCallback(async () => {
+    if (!tab.projectPath) return;
+    const open = [...openFilesRef.current.files].reverse().find(f => f.sketch)?.path;
+    showSketch(open ?? await invoke<string>("new_sketch", { root: tab.projectPath }));
+  }, [tab.projectPath, showSketch]);
+  const sketchImage = useCallback((path: string) => {
+    if (tab.projectPath) sketchOnImage(tab.projectPath, path).then(showSketch).catch(e => console.error("sketch on image", e));
+  }, [tab.projectPath, showSketch]);
+
   useEffect(() => {
     if (!isActive || !tab.projectPath) return;
     const isMac = /Mac/.test(navigator.userAgent);
@@ -273,6 +278,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
       e.preventDefault();
       e.stopPropagation();
       if (shortcut === "files") { setQuickOpen(true); return; }
+      if (shortcut === "sketch") { openSketch(); return; }
       setShowGitPanel(false);
       setFileExplorerMounted(true);
       setShowFilePanel(true);
@@ -1108,7 +1114,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
           <>
             <div className="terminal-splitter" onPointerDown={onViewerSplitterDown} />
             <div className="file-viewer" style={viewerWidth === null ? undefined : { flex: `0 1 ${viewerWidth}px` }}>
-              <FileViewer state={openFiles} onChange={setOpenFiles} rootPath={tab.projectPath} repoRoot={repoRoot} visible={isActive} onGitChanged={fetchGitStatus} onAddToPrompt={addToPrompt} />
+              <FileViewer state={openFiles} onChange={setOpenFiles} rootPath={tab.projectPath} repoRoot={repoRoot} visible={isActive} onGitChanged={fetchGitStatus} onAddToPrompt={addToPrompt} onAddFiles={addFilesToPrompt} onSketchImage={sketchImage} theme={theme} />
             </div>
           </>
         )}
@@ -1209,6 +1215,16 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
               aria-label="Toggle file explorer"
             >
               <FolderTree size={15} />
+            </button>
+            <button
+              className={`terminal-activity-btn ${activeFile?.sketch ? "active" : ""}`}
+              disabled={!tab.projectPath}
+              onClick={() => { openSketch(); hideTt(); }}
+              onMouseEnter={(e) => showTt("Sketch (Ctrl+Shift+D)", e.currentTarget)}
+              onMouseLeave={hideTt}
+              aria-label="Open a sketch"
+            >
+              <PencilRuler size={15} />
             </button>
           </div>
         )}

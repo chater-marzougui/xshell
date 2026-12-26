@@ -24,3 +24,8 @@ test("macOS uses Cmd, and Alt combinations are ignored", () => {
   expect(panelShortcut(key("P", { shiftKey: true }), { isMac: true, inTerminal: true })).toBeNull();
   expect(panelShortcut(key("P", { shiftKey: true, altKey: true }), terminal)).toBeNull();
 });
+test("Ctrl+Shift+D draws; plain Ctrl+D stays end-of-input", () => {
+  expect(panelShortcut(key("D", { shiftKey: true }), terminal)).toBe("sketch");
+  expect(panelShortcut(key("d"), terminal)).toBeNull();
+  expect(panelShortcut(key("d"), panel)).toBeNull();
+});

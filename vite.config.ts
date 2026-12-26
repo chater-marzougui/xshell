@@ -10,7 +10,11 @@ export default defineConfig(async () => ({
     // Bundle the Material Icon Theme SVGs (used by the file-explorer panel) so they're
     // served at /assets/material-icons in dev and embedded in the packaged Tauri build.
     // The file tree builds icon URLs against that base path — keep it in sync with FILE_ICONS_URL.
-    viteStaticCopy({ targets: [{ src: "node_modules/vscode-material-icons/generated/icons/*", dest: "assets/material-icons", rename: { stripBase: true } }] }),
+    // Excalidraw's fonts, except Xiaolai: 13 MB for Chinese and Japanese handwriting alone.
+    viteStaticCopy({ targets: [
+      { src: "node_modules/vscode-material-icons/generated/icons/*", dest: "assets/material-icons", rename: { stripBase: true } },
+      { src: ["node_modules/@excalidraw/excalidraw/dist/prod/fonts/*/*", "!**/Xiaolai/**"], dest: "assets/excalidraw/fonts", rename: { stripBase: 6 } },
+    ] }),
   ],
   clearScreen: false,
   server: {

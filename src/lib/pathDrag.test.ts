@@ -57,3 +57,8 @@ test("Escape cancels a drag", () => {
   expect(dropped).not.toHaveBeenCalled();
   expect(document.querySelector(".tab-drag-ghost")).toBeNull();
 });
+test("dropped paths reach a sketch under the pointer", () => {
+  terminal.className = "sketch-pad";
+  expect(dropPathsAt(150, 5, ["C:\\a.png"])).toBe(true);
+  expect(dropped).toHaveBeenCalledWith(["C:\\a.png"]);
+});

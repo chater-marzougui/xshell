@@ -1,12 +1,16 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { ArrowDown, ArrowUp, BookOpen, Code, FileDiff, FolderOpen, MessageSquarePlus, Search, X } from "lucide-react";
+import { ArrowDown, ArrowUp, BookOpen, Code, FileDiff, FolderOpen, MessageSquarePlus, PencilRuler, Search, X } from "lucide-react";
 import { DiffReview } from "./DiffReview";
 import { fileIconUrl } from "../lib/fileIcons";
 import { findInText, type TextMatch } from "../lib/findInText";
 import { codeChunks, highlightLines, langForPath } from "../lib/highlight";
-import { closeFile, fileKey, openFile, type OpenFiles } from "../lib/openFiles";
+import { closeFile, fileKey, openFile, renameFile, type OpenFiles } from "../lib/openFiles";
+import { isImagePath, sketchName } from "../lib/sketch";
 import { renderMarkdown, stripFrontmatter } from "../markdown";
+
+// Large, and most sessions never draw.
+const SketchPad = lazy(() => import("./SketchPad"));
 
 type FileView =
   | { kind: "text"; text: string; version: string }
@@ -171,31 +175,46 @@ interface Props {
   repoRoot: string;
   onGitChanged: () => void;
   onAddToPrompt: (path: string, lines: LineSpan | null) => void;
+  // Puts files at the prompt the way a drop does: agents attach images.
+  onAddFiles: (paths: string[]) => void;
+  onSketchImage: (path: string) => void;
+  theme: "dark" | "light";
   state: OpenFiles;
   onChange: (update: (prev: OpenFiles) => OpenFiles) => void;
   rootPath: string;
   visible: boolean;
 }
 
-export function FileViewer({ state, onChange, rootPath, repoRoot, visible, onGitChanged, onAddToPrompt }: Props) {
+export function FileViewer({ state, onChange, rootPath, repoRoot, visible, theme, onGitChanged, onAddToPrompt, onAddFiles, onSketchImage }: Props) {
   const active = state.files.find(f => fileKey(f) === state.active) ?? state.files[0];
   const inRepo = (path: string) => `${repoRoot}/${path}`.replace(/\//g, repoRoot.includes("\\") ? "\\" : "/");
   return (
     <>
       <div className="file-tabs" role="tablist">
         {state.files.map(f => (
-          <div key={fileKey(f)} role="tab" aria-selected={f === active} title={f.diff ? `Changes in ${f.path}` : f.path}
+          <div key={fileKey(f)} role="tab" aria-selected={f === active} title={f.diff ? `Changes in ${f.path}` : f.sketch ? "Sketch" : f.path}
             className={`file-tab ${f === active ? "active" : ""} ${f.preview ? "preview" : ""}`}
             onClick={() => onChange(s => openFile(s, f.path, { diff: f.diff }))}
             onDoubleClick={() => onChange(s => openFile(s, f.path, { keep: true, diff: f.diff }))}
             onAuxClick={e => { if (e.button === 1) onChange(s => closeFile(s, fileKey(f))); }}>
-            {f.diff ? <FileDiff size={14} /> : <img src={fileIconUrl(baseName(f.path))} alt="" draggable={false} />}
-            <span>{baseName(f.path)}</span>
+            {f.sketch ? <PencilRuler size={13} /> : f.diff ? <FileDiff size={14} /> : <img src={fileIconUrl(baseName(f.path))} alt="" draggable={false} />}
+            <span>{f.sketch ? sketchName(f.path) : baseName(f.path)}</span>
             <button aria-label={`Close ${baseName(f.path)}`} onClick={e => { e.stopPropagation(); onChange(s => closeFile(s, fileKey(f))); }}><X size={11} /></button>
           </div>
         ))}
       </div>
-      {active.diff
+      {/* Sketches stay mounted, so switching tabs keeps their undo history. */}
+      {state.files.filter(f => f.sketch).map(f => (
+        <div className="file-body" key={f.path} style={f === active ? undefined : { display: "none" }}>
+          <Suspense fallback={<div className="file-notice">Opening the sketch…</div>}>
+            <SketchPad path={f.path} root={rootPath} visible={visible && f === active} theme={theme} onAddFiles={onAddFiles}
+              onOpen={path => onChange(s => openFile(s, path, { keep: true, sketch: true }))}
+              onRenamed={to => onChange(s => renameFile(s, f.path, to))}
+              onDeleted={() => onChange(s => closeFile(s, f.path))} />
+          </Suspense>
+        </div>
+      ))}
+      {active.sketch ? null : active.diff
         ? (
           <div className="file-body" key={fileKey(active)}>
             <DiffReview cwd={rootPath} path={active.path} mode={active.diff} visible={visible} onChanged={onGitChanged}
@@ -203,12 +222,12 @@ export function FileViewer({ state, onChange, rootPath, repoRoot, visible, onGit
               onAddToPrompt={lines => onAddToPrompt(inRepo(active.path), lines)} />
           </div>
         )
-        : <FileBody key={active.path} path={active.path} rootPath={rootPath} target={state.target} visible={visible} onAddToPrompt={lines => onAddToPrompt(active.path, lines)} />}
+        : <FileBody key={active.path} path={active.path} rootPath={rootPath} target={state.target} visible={visible} onAddToPrompt={lines => onAddToPrompt(active.path, lines)} onSketchImage={onSketchImage} />}
     </>
   );
 }
 
-function FileBody({ path, rootPath, target, visible, onAddToPrompt }: { path: string; rootPath: string; target?: OpenFiles["target"]; visible: boolean; onAddToPrompt: (lines: LineSpan | null) => void }) {
+function FileBody({ path, rootPath, target, visible, onAddToPrompt, onSketchImage }: { onSketchImage: (path: string) => void; path: string; rootPath: string; target?: OpenFiles["target"]; visible: boolean; onAddToPrompt: (lines: LineSpan | null) => void }) {
   const { view, error } = useFileView(path, visible);
   const isMarkdown = /\.(md|markdown)$/i.test(path);
   const [rendered, setRendered] = useState(isMarkdown && !target);
@@ -237,6 +256,7 @@ function FileBody({ path, rootPath, target, visible, onAddToPrompt }: { path: st
         <button onMouseDown={e => e.preventDefault()} onClick={() => onAddToPrompt(selection)} title="Add to the prompt (Ctrl+L)">
           <MessageSquarePlus size={13} />{selection && <span>{selection.end > selection.start ? `Lines ${selection.start}–${selection.end}` : `Line ${selection.start}`}</span>}
         </button>
+        {view?.kind === "image" && isImagePath(path) && <button onClick={() => onSketchImage(path)} title="Sketch on this image"><PencilRuler size={13} /></button>}
         {isMarkdown && canFind && (
           <button onClick={() => { setFindOpen(false); setRendered(r => !r); }} title={rendered ? "Show source" : "Show formatted"}>{rendered ? <Code size={13} /> : <BookOpen size={13} />}</button>
         )}
