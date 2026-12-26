@@ -1,0 +1,219 @@
+import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { ArrowDown, ArrowUp, BookOpen, Code, FolderOpen, Search, X } from "lucide-react";
+import { fileIconUrl } from "../lib/fileIcons";
+import { findInText, type TextMatch } from "../lib/findInText";
+import { codeChunks, highlightLines, langForPath } from "../lib/highlight";
+import { closeFile, openFile, type OpenFiles } from "../lib/openFiles";
+import { renderMarkdown, stripFrontmatter } from "../markdown";
+
+type FileView =
+  | { kind: "text"; text: string; version: string }
+  | { kind: "image"; version: string }
+  | { kind: "binary" | "tooLarge"; size: number; version: string }
+  | { kind: "unchanged" };
+
+const REFRESH_MS = 1500;
+const LINE_HEIGHT = 18; // keep in sync with .code-line
+
+const baseName = (p: string) => p.split(/[\\/]/).pop() || p;
+const formatSize = (n: number) => (n < 1024 ? `${n} bytes` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+
+// Loads a file and keeps it current: agents rewrite files while they are open.
+function useFileView(path: string, visible: boolean) {
+  const [view, setView] = useState<Exclude<FileView, { kind: "unchanged" }> | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const version = useRef<string | null>(null);
+  useEffect(() => {
+    if (!visible) return;
+    let alive = true;
+    const load = () => invoke<FileView>("view_file", { path, known: version.current })
+      .then(v => {
+        if (!alive) return;
+        setError(null);
+        if (v.kind !== "unchanged") { version.current = v.version; setView(v); }
+      })
+      .catch(e => { if (alive) { setError(String(e)); version.current = null; } });
+    load();
+    const id = window.setInterval(load, REFRESH_MS);
+    return () => { alive = false; window.clearInterval(id); };
+  }, [path, visible]);
+  return { view, error };
+}
+
+// Off-screen chunks are skipped by the browser (content-visibility), which keeps long files
+// light while selection and copy still work across the whole text.
+const CodeChunk = memo(function CodeChunk({ html, lines }: { html: string; lines: number }) {
+  return <div className="code-chunk" style={{ containIntrinsicHeight: `auto ${lines * LINE_HEIGHT}px` }} dangerouslySetInnerHTML={{ __html: html }} />;
+});
+
+function rangeFor(root: HTMLElement, match: TextMatch): Range | null {
+  const line = root.querySelector(`[data-n="${match.line + 1}"]`);
+  if (!line) return null;
+  const range = document.createRange();
+  const nodes = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+  let offset = 0, started = false;
+  for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
+    const length = node.textContent!.length;
+    if (!started && match.start < offset + length) { range.setStart(node, match.start - offset); started = true; }
+    if (started && match.end <= offset + length) { range.setEnd(node, match.end - offset); return range; }
+    offset += length;
+  }
+  return null;
+}
+
+// Marks matches without touching the DOM. Where the API is missing, only the current line is marked.
+function paintMatches(root: HTMLElement, matches: TextMatch[], current: number) {
+  if (!("highlights" in CSS)) return;
+  const all = matches.map(m => rangeFor(root, m)).filter((r): r is Range => !!r);
+  CSS.highlights.set("file-find", new Highlight(...all));
+  const active = matches[current] && rangeFor(root, matches[current]);
+  CSS.highlights.set("file-find-current", active ? new Highlight(active) : new Highlight());
+}
+function clearMatches() {
+  if (!("highlights" in CSS)) return;
+  CSS.highlights.delete("file-find");
+  CSS.highlights.delete("file-find-current");
+}
+
+function CodeView({ path, text, target, findOpen, onCloseFind }: { path: string; text: string; target?: OpenFiles["target"]; findOpen: boolean; onCloseFind: () => void }) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [query, setQuery] = useState("");
+  const [current, setCurrent] = useState(0);
+  const [marked, setMarked] = useState<number | null>(null);
+
+  const lines = useMemo(() => text.split(/\r\n?|\n/), [text]);
+  const chunks = useMemo(() => codeChunks(highlightLines(text, langForPath(path))), [text, path]);
+  const matches = useMemo(() => (findOpen ? findInText(lines, query) : []), [lines, query, findOpen]);
+
+  const scrollToLine = (n: number) => rootRef.current?.querySelector(`[data-n="${n}"]`)?.scrollIntoView({ block: "center", inline: "nearest" });
+
+  // Depends on the jump, not on `text`: a refresh must not pull the reader back.
+  useEffect(() => {
+    if (!target) return;
+    setMarked(target.line);
+    scrollToLine(target.line);
+  }, [target?.seq]);
+
+  useEffect(() => { setCurrent(0); }, [query]);
+  useEffect(() => {
+    if (!findOpen || !rootRef.current) { clearMatches(); return; }
+    paintMatches(rootRef.current, matches, current);
+    return clearMatches;
+  }, [matches, current, findOpen, chunks]);
+  useEffect(() => {
+    if (matches[current]) scrollToLine(matches[current].line + 1);
+  }, [current, query, findOpen]);
+
+  const step = (delta: number) => { if (matches.length) setCurrent(c => (c + delta + matches.length) % matches.length); };
+  const markedLine = findOpen && matches[current] ? matches[current].line + 1 : marked;
+
+  return (
+    <>
+      {findOpen && (
+        <div className="file-find">
+          <Search size={12} />
+          <input autoFocus value={query} placeholder="Find in file" spellCheck={false} aria-label="Find in file"
+            onChange={e => setQuery(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === "Enter") { e.preventDefault(); step(e.shiftKey ? -1 : 1); }
+              if (e.key === "Escape") { e.stopPropagation(); onCloseFind(); }
+            }} />
+          <span className="file-find-count">{query && (matches.length ? `${current + 1} of ${matches.length}` : "No matches")}</span>
+          <button onClick={() => step(-1)} disabled={!matches.length} aria-label="Previous match"><ArrowUp size={12} /></button>
+          <button onClick={() => step(1)} disabled={!matches.length} aria-label="Next match"><ArrowDown size={12} /></button>
+          <button onClick={onCloseFind} aria-label="Close find"><X size={12} /></button>
+        </div>
+      )}
+      <div className="code-view selectable" ref={rootRef} style={{ "--gutter": `${String(lines.length).length}ch` } as React.CSSProperties}>
+        {markedLine !== null && <style>{`.code-view .code-line[data-n="${markedLine}"] { background: var(--bg-active); }`}</style>}
+        <div className="code-lines">{chunks.map((c, i) => <CodeChunk key={i} {...c} />)}</div>
+      </div>
+    </>
+  );
+}
+
+function ImageView({ path, version }: { path: string; version: string }) {
+  const [src, setSrc] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    invoke<string>("read_image_base64", { path }).then(s => { if (alive) { setSrc(s); setFailed(false); } }).catch(() => { if (alive) setFailed(true); });
+    return () => { alive = false; };
+  }, [path, version]);
+  if (failed) return <div className="file-notice">This image can't be shown.</div>;
+  return <div className="file-image">{src && <img src={src} alt={baseName(path)} onError={() => setFailed(true)} />}</div>;
+}
+
+interface Props {
+  state: OpenFiles;
+  onChange: (update: (prev: OpenFiles) => OpenFiles) => void;
+  rootPath: string;
+  visible: boolean;
+}
+
+export function FileViewer({ state, onChange, rootPath, visible }: Props) {
+  const path = state.active!;
+  return (
+    <>
+      <div className="file-tabs" role="tablist">
+        {state.files.map(f => (
+          <div key={f.path} role="tab" aria-selected={f.path === path} title={f.path}
+            className={`file-tab ${f.path === path ? "active" : ""} ${f.preview ? "preview" : ""}`}
+            onClick={() => onChange(s => openFile(s, f.path))}
+            onDoubleClick={() => onChange(s => openFile(s, f.path, { keep: true }))}
+            onAuxClick={e => { if (e.button === 1) onChange(s => closeFile(s, f.path)); }}>
+            <img src={fileIconUrl(baseName(f.path))} alt="" draggable={false} />
+            <span>{baseName(f.path)}</span>
+            <button aria-label={`Close ${baseName(f.path)}`} onClick={e => { e.stopPropagation(); onChange(s => closeFile(s, f.path)); }}><X size={11} /></button>
+          </div>
+        ))}
+      </div>
+      <FileBody key={path} path={path} rootPath={rootPath} target={state.target} visible={visible} />
+    </>
+  );
+}
+
+function FileBody({ path, rootPath, target, visible }: { path: string; rootPath: string; target?: OpenFiles["target"]; visible: boolean }) {
+  const { view, error } = useFileView(path, visible);
+  const isMarkdown = /\.(md|markdown)$/i.test(path);
+  const [rendered, setRendered] = useState(isMarkdown && !target);
+  const [findOpen, setFindOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (target) setRendered(false); }, [target?.seq]);
+
+  const canFind = view?.kind === "text";
+  const openFind = () => { setRendered(false); setFindOpen(true); };
+  const inRoot = path.toLowerCase().startsWith(rootPath.toLowerCase());
+  const shownPath = inRoot ? path.slice(rootPath.length).replace(/^[\\/]+/, "") : path;
+
+  return (
+    <div className="file-body" ref={rootRef} tabIndex={-1} onKeyDown={e => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f" && canFind) { e.preventDefault(); openFind(); }
+    }}>
+      <div className="file-bar">
+        <span className="file-bar-path" title={path}>{shownPath}</span>
+        {isMarkdown && canFind && (
+          <button onClick={() => { setFindOpen(false); setRendered(r => !r); }} title={rendered ? "Show source" : "Show formatted"}>{rendered ? <Code size={13} /> : <BookOpen size={13} />}</button>
+        )}
+        {canFind && <button onClick={openFind} title="Find in file (Ctrl+F)"><Search size={13} /></button>}
+        <button onClick={() => invoke("reveal_in_explorer", { path }).catch(() => {})} title="Reveal in folder"><FolderOpen size={13} /></button>
+      </div>
+      {error && <div className="file-notice file-notice-error">{view ? "This file can no longer be read. Showing the last version." : `This file can't be opened: ${error}`}</div>}
+      {view?.kind === "binary" && <div className="file-notice">Binary file ({formatSize(view.size)}), nothing to show.</div>}
+      {view?.kind === "tooLarge" && <div className="file-notice">This file is too large to show here ({formatSize(view.size)}).</div>}
+      {view?.kind === "image" && <ImageView path={path} version={view.version} />}
+      {view?.kind === "text" && (rendered
+        ? (
+          <div className="file-markdown md-content selectable" onClick={e => {
+            // Links would navigate the app itself; only web links make sense here.
+            const href = (e.target as HTMLElement).closest("a")?.getAttribute("href");
+            if (href === null || href === undefined) return;
+            e.preventDefault();
+            if (/^https?:/.test(href)) invoke("open_url", { url: href }).catch(() => {});
+          }}>{renderMarkdown(stripFrontmatter(view.text))}</div>
+        )
+        : <CodeView path={path} text={view.text} target={target} findOpen={findOpen} onCloseFind={() => { setFindOpen(false); rootRef.current?.focus(); }} />)}
+    </div>
+  );
+}

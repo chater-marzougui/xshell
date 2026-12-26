@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, useCallback, useLayoutEffect, useMemo } from "react";
-import hljs from "highlight.js/lib/common";
 import { invoke, Channel } from "@tauri-apps/api/core";
 import { load } from "@tauri-apps/plugin-store";
 import type { Terminal } from "@xterm/xterm";
@@ -8,11 +7,16 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { GitBranch, ArrowUp, ArrowDown, RefreshCw, ChevronRight, ChevronDown, Plus, Minus, History, GitFork, Pencil, X as XIcon, Check, Search, AlertTriangle, Cloud, FolderTree, FileDiff, RotateCcw } from "lucide-react";
-import { FileExplorerPanel } from "./FileExplorerPanel";
+import { FileExplorerPanel, type ExplorerMode, type OpenPath } from "./FileExplorerPanel";
+import { FileViewer } from "./FileViewer";
+import { QuickOpen } from "./QuickOpen";
+import { NO_FILES, openFile } from "../lib/openFiles";
+import { panelShortcut } from "../lib/panelKeys";
 import { createTerminal, onAttention as listenForAttention, openLinkOnModifier } from "../lib/createTerminal";
 import { keyAction } from "../lib/terminalKeys";
 import { formatPaths } from "../lib/terminalPaths";
 import { DROP_PATHS_EVENT } from "../lib/pathDrag";
+import { highlightLine, langForPath } from "../lib/highlight";
 import { fileIconUrl, plainFolderIconUrl } from "../lib/fileIcons";
 import "@xterm/xterm/css/xterm.css";
 import { detectMonoFontFamily, ensureMonoFontsLoaded } from "../lib/fonts";
@@ -202,6 +206,8 @@ function TerminalTooltip({ text, rect }: { text: string; rect: DOMRect }) {
 
 const MIN_PANEL = 200;
 const DEFAULT_PANEL = 280;
+const MIN_VIEWER = 240;
+const MIN_TERMINAL = 200; // left for the terminal while the viewer is open; matches .with-viewer
 // Leave room for the activity bar (32) + splitter (4) + a thin terminal sliver (~40) when the
 // panel is dragged to its widest, so it can cover almost the whole terminal but stay grabbable.
 const PANEL_EDGE_RESERVE = 76;
@@ -235,6 +241,36 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
   // user opens it the first time (or it opens on start), so tabs that never use it pay nothing.
   const [fileExplorerMounted, setFileExplorerMounted] = useState(openExplorerByDefault);
   const [gitPanelWidth, setGitPanelWidth] = useState(DEFAULT_PANEL);
+  const [explorerMode, setExplorerMode] = useState<ExplorerMode>("files");
+  const [textFocusSeq, setTextFocusSeq] = useState(0);
+  const [includeIgnored, setIncludeIgnored] = useState(false);
+  const [quickOpen, setQuickOpen] = useState(false);
+  // Files shown beside the terminal.
+  const [openFiles, setOpenFiles] = useState(NO_FILES);
+  // null = share the space evenly with the terminal, until the user drags the splitter.
+  const [viewerWidth, setViewerWidth] = useState<number | null>(null);
+  const openInViewer = useCallback<OpenPath>((path, opts) => setOpenFiles(s => openFile(s, path, opts)), []);
+
+  useEffect(() => {
+    if (!isActive || !tab.projectPath) return;
+    const isMac = /Mac/.test(navigator.userAgent);
+    const onKey = (e: KeyboardEvent) => {
+      const inTerminal = !!(e.target as HTMLElement | null)?.closest?.(".terminal-container");
+      const shortcut = panelShortcut(e, { isMac, inTerminal });
+      if (!shortcut) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (shortcut === "files") { setQuickOpen(true); return; }
+      setShowGitPanel(false);
+      setFileExplorerMounted(true);
+      setShowFilePanel(true);
+      setExplorerMode("text");
+      setTextFocusSeq(n => n + 1);
+    };
+    // Capture: the terminal would otherwise encode the key first.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [isActive, tab.projectPath]);
   const [gitStatus, setGitStatus] = useState<GitStatus | null>(null);
   const [gitCommits, setGitCommits] = useState<GitCommit[]>([]);
   const [gitRefreshing, setGitRefreshing] = useState(false);
@@ -956,6 +992,25 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
     document.body.style.userSelect = "none";
   }, [gitPanelWidth]);
 
+  const onViewerSplitterDown = useCallback((e: React.PointerEvent) => {
+    e.preventDefault();
+    const viewer = e.currentTarget.nextElementSibling as HTMLElement;
+    const terminal = e.currentTarget.previousElementSibling as HTMLElement;
+    const startX = e.clientX, startWidth = viewer.offsetWidth;
+    const max = startWidth + terminal.offsetWidth - MIN_TERMINAL;
+    const onMove = (ev: PointerEvent) => setViewerWidth(Math.max(MIN_VIEWER, Math.min(max, startWidth + startX - ev.clientX)));
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+  }, []);
+
   // Vertical splitter between the changes list and the Diff/History panel — drag up = taller.
   const onGitBottomSplitterDown = useCallback((e: React.PointerEvent) => {
     e.preventDefault();
@@ -1060,7 +1115,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
       )}
       <div className="terminal-body">
         <div
-          className="terminal-container"
+          className={`terminal-container ${openFiles.active ? "with-viewer" : ""}`}
           ref={containerRef}
           style={{ background: paletteFor(theme, terminalBgColor).background }}
         >
@@ -1071,6 +1126,17 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
             </div>
           )}
         </div>
+        {tab.projectPath && openFiles.active && (
+          <>
+            <div className="terminal-splitter" onPointerDown={onViewerSplitterDown} />
+            <div className="file-viewer" style={viewerWidth === null ? undefined : { flex: `0 1 ${viewerWidth}px` }}>
+              <FileViewer state={openFiles} onChange={setOpenFiles} rootPath={tab.projectPath} visible={isActive} />
+            </div>
+          </>
+        )}
+        {quickOpen && tab.projectPath && (
+          <QuickOpen root={tab.projectPath} includeIgnored={includeIgnored} onOpen={(path) => { setQuickOpen(false); openInViewer(path, { keep: true }); terminalRef.current?.focus(); }} onClose={() => { setQuickOpen(false); terminalRef.current?.focus(); }} />
+        )}
         {isClaudeSession && showGitPanel && gitStatus?.is_repo && (
           <>
             <div className="terminal-splitter" onPointerDown={onSplitterDown} onMouseEnter={(e) => showTt("Drag to resize", e.currentTarget)} onMouseLeave={hideTt} />
@@ -1129,23 +1195,23 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
             </div>
           </>
         )}
-        {isClaudeSession && tab.projectPath && fileExplorerMounted && (
+        {tab.projectPath && fileExplorerMounted && (
           // Kept mounted once opened (toggled with `display`, not unmounted) so the explorer's
           // path + expansion state persist across panel toggles and tab switches.
           <>
             <div className="terminal-splitter" style={{ display: showFilePanel ? undefined : "none" }} onPointerDown={onSplitterDown} onMouseEnter={(e) => showTt("Drag to resize", e.currentTarget)} onMouseLeave={hideTt} />
             <div className="terminal-side-panel" style={{ width: gitPanelWidth, display: showFilePanel ? undefined : "none" }}>
-              <FileExplorerPanel rootPath={tab.projectPath} onInsertPath={(path) => containerRef.current?.dispatchEvent(new CustomEvent(DROP_PATHS_EVENT, { detail: [path] }))} visible={showFilePanel} showTt={showTt} hideTt={hideTt} />
+              <FileExplorerPanel rootPath={tab.projectPath} terminalId={tab.id} mode={explorerMode} onModeChange={setExplorerMode} textFocusSeq={textFocusSeq} includeIgnored={includeIgnored} onIncludeIgnoredChange={setIncludeIgnored} onOpen={openInViewer} onInsertPath={(path) => containerRef.current?.dispatchEvent(new CustomEvent(DROP_PATHS_EVENT, { detail: [path] }))} visible={showFilePanel && isActive} showTt={showTt} hideTt={hideTt} />
             </div>
           </>
         )}
-        {/* Activity bar — claude-only, persistent. Hosts the git + file-explorer toggles; the
+        {/* Activity bar. Shell tabs get the file explorer only. Hosts the git + file-explorer toggles; the
             two panels share one slot (opening one closes the other). The git button is
             disabled-but-visible when the cwd isn't a repo, so the bar's column doesn't jump
             in/out as the user switches tabs. */}
-        {isClaudeSession && (
+        {(isClaudeSession || tab.projectPath) && (
           <div className="terminal-activity-bar">
-            {(() => {
+            {isClaudeSession && (() => {
               const gitDisabled = !gitStatus?.is_repo;
               const tip = gitDisabled ? "Not a git repository" : gitButtonTooltip;
               return (
@@ -1349,32 +1415,6 @@ function GitHistoryList({ commits, showTt, hideTt }: { commits: GitCommit[]; sho
 // syntax highlighting (highlight.js, themed in App.css).
 type DiffRow = { kind: "hunk" | "add" | "del" | "ctx" | "note"; text: string; oldNo: number | null; newNo: number | null; section?: string; hunkNo?: number };
 
-// Map a file extension to a highlight.js language id (restricted to the common bundle).
-// Returns null for unknown types, in which case the diff renders as plain text.
-function diffLang(path: string): string | null {
-  const ext = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
-  const map: Record<string, string> = {
-    ts: "typescript", tsx: "typescript", mts: "typescript", cts: "typescript",
-    js: "javascript", jsx: "javascript", mjs: "javascript", cjs: "javascript",
-    json: "json", css: "css", scss: "scss", less: "less",
-    html: "xml", htm: "xml", xml: "xml", svg: "xml", vue: "xml",
-    rs: "rust", py: "python", rb: "ruby", go: "go", java: "java",
-    c: "c", h: "c", cpp: "cpp", cc: "cpp", cxx: "cpp", hpp: "cpp",
-    cs: "csharp", php: "php", swift: "swift", kt: "kotlin", sql: "sql",
-    sh: "bash", bash: "bash", zsh: "bash", md: "markdown", markdown: "markdown",
-    yml: "yaml", yaml: "yaml", toml: "ini", ini: "ini",
-  };
-  const lang = map[ext];
-  return lang && hljs.getLanguage(lang) ? lang : null;
-}
-
-// Highlight a single diff line. Stateless per line — fine for code, occasional mis-coloring
-// inside a multi-line string/comment is acceptable in a narrow diff. null → render plain.
-function highlightLine(text: string, lang: string | null): string | null {
-  if (!lang || !text) return null;
-  try { return hljs.highlight(text, { language: lang, ignoreIllegals: true }).value; } catch { return null; }
-}
-
 function parseDiff(diff: string): DiffRow[] {
   const rows: DiffRow[] = [];
   let oldNo = 0, newNo = 0, hunkNo = 0;
@@ -1426,7 +1466,7 @@ function DiffView({ cwd, file, version }: { cwd: string; file: { path: string; m
     return () => { alive = false; };
   }, [cwd, file?.path, file?.mode, version]);
 
-  const lang = file ? diffLang(file.path) : null;
+  const lang = file ? langForPath(file.path) : null;
   // Parse + highlight once per (diff, language) rather than on every render.
   const model = useMemo(() => {
     if (!diff) return null;

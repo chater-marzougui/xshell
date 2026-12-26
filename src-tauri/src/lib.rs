@@ -11,6 +11,7 @@ use tauri::ipc::{Channel, Response};
 use tauri::State;
 
 mod live;
+mod search;
 
 // ── Types ──────────────────────────────────────────────────────────────
 
@@ -1455,42 +1456,6 @@ async fn list_dir(path: String) -> Result<Vec<DirItem>, String> {
     }
     items.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
     Ok(items)
-}
-
-// Recursive name search under `root` for the file-explorer's search box. Case-insensitive
-// substring match on the entry name. Bounded on both axes — at most `limit` matches and a
-// hard ceiling on entries visited — so searching a deep tree (or one with node_modules)
-// stays responsive rather than walking millions of paths. Symlinked dirs aren't followed,
-// which both avoids cycles and keeps the walk bounded.
-//
-// `async` so Tauri runs it on the async runtime rather than the main thread — a big tree can
-// take a moment to walk, and doing it on the main thread would freeze the UI until it returns.
-#[tauri::command]
-async fn search_dir(root: String, query: String, limit: Option<usize>) -> Vec<DirItem> {
-    let q = query.trim().to_lowercase();
-    if q.is_empty() { return vec![]; }
-    let cap = limit.unwrap_or(300).min(2000);
-    const MAX_VISIT: usize = 200_000;
-    let mut out: Vec<DirItem> = Vec::new();
-    let mut stack: Vec<std::path::PathBuf> = vec![std::path::PathBuf::from(&root)];
-    let mut visited = 0usize;
-    while let Some(dir) = stack.pop() {
-        if out.len() >= cap || visited >= MAX_VISIT { break; }
-        let rd = match fs::read_dir(&dir) { Ok(rd) => rd, Err(_) => continue };
-        for entry in rd.flatten() {
-            visited += 1;
-            if visited >= MAX_VISIT { break; }
-            let name = entry.file_name().to_string_lossy().into_owned();
-            // Don't follow symlinks: treat them as leaves so the walk can't loop or escape.
-            let is_dir = matches!(entry.file_type(), Ok(ft) if ft.is_dir() && !ft.is_symlink());
-            if out.len() < cap && name.to_lowercase().contains(&q) {
-                out.push(DirItem { name, path: entry.path().to_string_lossy().into_owned(), is_dir });
-            }
-            if is_dir { stack.push(entry.path()); }
-        }
-    }
-    out.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
-    out
 }
 
 #[tauri::command]
@@ -3345,7 +3310,7 @@ pub fn run() {
                 .build()?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![list_claude_projects, get_sessions, get_all_recent_sessions, get_session_messages, read_image_base64, save_dropped_file, read_text_file, reveal_in_explorer, list_dir, search_dir, open_url, get_username, get_home_dir, get_project_skills, get_project_memories, get_git_status, get_git_log, git_diff, git_stage, git_unstage, git_discard, list_git_branches, git_checkout, list_project_session_ids, detect_session_branch, probe_statusline_setup, get_global_rate_limits, detect_agent_binary, list_codex_projects, list_cursor_projects, list_opencode_projects, list_antigravity_projects, get_codex_context, get_cursor_context, get_opencode_context, get_antigravity_context, get_claude_cost_summary, get_codex_usage, spawn_terminal, write_terminal, resize_terminal, close_terminal, get_live_agents])
+        .invoke_handler(tauri::generate_handler![list_claude_projects, get_sessions, get_all_recent_sessions, get_session_messages, read_image_base64, save_dropped_file, read_text_file, reveal_in_explorer, list_dir, search::find_files, search::find_text, search::view_file, open_url, get_username, get_home_dir, get_project_skills, get_project_memories, get_git_status, get_git_log, git_diff, git_stage, git_unstage, git_discard, list_git_branches, git_checkout, list_project_session_ids, detect_session_branch, probe_statusline_setup, get_global_rate_limits, detect_agent_binary, list_codex_projects, list_cursor_projects, list_opencode_projects, list_antigravity_projects, get_codex_context, get_cursor_context, get_opencode_context, get_antigravity_context, get_claude_cost_summary, get_codex_usage, spawn_terminal, write_terminal, resize_terminal, close_terminal, get_live_agents])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
