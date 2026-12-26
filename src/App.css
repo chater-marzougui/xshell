@@ -949,11 +949,6 @@ input, textarea, [contenteditable="true"], .xterm, .xterm *, .selectable { user-
    so the bottom panel can be dragged nearly full-height. */
 .git-status-scroll { flex: 1 1 auto; min-height: 36px; }
 /* Horizontal drag handle between the changes list and the Diff/History panel. */
-.git-hsplitter { flex-shrink: 0; height: 6px; cursor: row-resize; position: relative; }
-.git-hsplitter::before { content: ""; position: absolute; inset: 2px 0; background: var(--border-default); transition: background 0.12s; }
-.git-hsplitter:hover::before { background: var(--accent-terracotta); }
-/* Height is set inline (drag-resized, clamped against the panel height in JS). */
-.git-bottom { flex: 0 0 auto; min-height: 60px; display: flex; flex-direction: column; }
 .git-tabs { display: flex; flex-shrink: 0; border-bottom: 1px solid var(--border-subtle); }
 /* The two tabs split the panel width evenly (flex: 1). */
 .git-tab { flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 7px 8px; background: transparent; border: none; border-bottom: 2px solid transparent; color: var(--text-muted); font-family: var(--font-mono); font-size: 11px; cursor: pointer; transition: color 0.12s, border-color 0.12s, background 0.12s; }
@@ -974,6 +969,13 @@ input, textarea, [contenteditable="true"], .xterm, .xterm *, .selectable { user-
 .diff-header-stats { flex-shrink: 0; display: inline-flex; gap: 6px; font-size: 10px; font-variant-numeric: tabular-nums; }
 .diff-stat-add { color: #4a9968; }
 .diff-stat-del { color: #b53333; }
+.diff-action { flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; border-radius: var(--radius-sm); background: transparent; cursor: pointer; }
+.file-body .diff-action { padding: 2px 7px; border: 1px solid var(--border-default); color: var(--text-secondary); font-size: 11px; line-height: 16px; }
+.file-body .diff-action:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-primary); }
+.diff-action:disabled { opacity: 0.5; cursor: default; }
+.file-body .diff-hunk { position: sticky; top: 0; left: 0; z-index: 1; align-items: center; }
+.diff-hunk-actions { margin-left: auto; display: flex; gap: 4px; }
+.file-bar button span { margin-left: 4px; font-size: 11px; white-space: nowrap; }
 .diff-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; }
 /* Loading state while a diff is fetched (orange spinner + label). */
 .diff-loading { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 16px; color: var(--text-muted); font-size: 11px; font-family: var(--font-mono); }
@@ -1862,3 +1864,9 @@ input, textarea, [contenteditable="true"], .xterm, .xterm *, .selectable { user-
 
 .fade-in { animation: fadeIn 0.15s ease; }
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+/* Matches inside past conversations (Home search) */
+.history-heading { display: flex; align-items: center; gap: 8px; padding: 18px 0 6px; color: var(--text-secondary); font-size: 12px; font-weight: 600; }
+.history-said { margin-top: 3px; color: var(--text-secondary); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.history-said span { color: var(--text-muted); }
+.history-said mark { border-radius: 2px; background: rgba(224, 175, 104, 0.35); color: inherit; }

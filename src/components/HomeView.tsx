@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useCallback, useRef, useLayoutEffect } from "react";
+import { useHistorySearch, type HistoryHit } from "../hooks/useHistorySearch";
 import { invoke } from "@tauri-apps/api/core";
 import { FolderPlus, Plus, Trash2, GitBranch, Search, ArrowRight, ArrowUp, Pencil, Folder as FolderIcon, ChevronRight, X, FolderOpen, MessageSquare, Sparkles } from "lucide-react";
 import { SkillsPanel } from "./SkillsPanel";
@@ -370,7 +371,7 @@ function MetricLegend({
   );
 }
 
-function SessionRow({ session, isOpen, groupName, onClick, isDragging, onPointerDownDrag, onAddAsTab, tt, showMetrics }: { session: SessionInfo; isOpen: boolean; groupName?: string; onClick: () => void; isDragging?: boolean; onPointerDownDrag?: (e: React.PointerEvent) => void; onAddAsTab?: () => void; tt?: TtFns; showMetrics: boolean }) {
+function SessionRow({ session, isOpen, groupName, onClick, isDragging, onPointerDownDrag, onAddAsTab, tt, showMetrics, said }: { said?: HistoryHit; session: SessionInfo; isOpen: boolean; groupName?: string; onClick: () => void; isDragging?: boolean; onPointerDownDrag?: (e: React.PointerEvent) => void; onAddAsTab?: () => void; tt?: TtFns; showMetrics: boolean }) {
   const primaryLabel = isOpen ? "Switch to tab" : "Open in terminal";
   const modelLabel = formatModel(session.model);
   const tier = modelTier(session.model);
@@ -397,6 +398,7 @@ function SessionRow({ session, isOpen, groupName, onClick, isDragging, onPointer
           {session.project_name && <span>{session.project_name}</span>}
           {session.git_branch && <><span className="dot">&middot;</span><GitBranch size={10} style={{ display: "inline", verticalAlign: "-1px" }} /><span>{session.git_branch}</span></>}
         </div>
+        {said && <SaidLine said={said} />}
         {hasMetrics && (
           <div className="session-item-metrics">
             {modelLabel && <span className={`session-model-badge session-model-${tier}`} onMouseEnter={(e) => tt?.showTt(session.model, e.currentTarget)} onMouseLeave={() => tt?.hideTt()}><Sparkles size={9} />{modelLabel}</span>}
@@ -619,8 +621,33 @@ function filterSessions(sessions: SessionInfo[], query: string): SessionInfo[] {
   return sessions.filter(s => s.title.toLowerCase().includes(q) || s.project_name.toLowerCase().includes(q) || s.git_branch.toLowerCase().includes(q));
 }
 
+// Results from inside conversations, below the sessions matched by title.
+function ConversationHits({ hits, busy, render }: { hits: HistoryHit[]; busy: boolean; render: (session: SessionInfo, said: HistoryHit) => React.ReactNode }) {
+  if (hits.length === 0 && !busy) return null;
+  return (
+    <>
+      <div className="history-heading">In conversations{busy && <span className="file-search-spinner" />}</div>
+      <div className="session-list">{hits.map(h => render(h.session, h))}</div>
+    </>
+  );
+}
+
+function SaidLine({ said }: { said: HistoryHit }) {
+  const parts: React.ReactNode[] = [];
+  let at = 0;
+  said.ranges.forEach(([start, end], i) => { parts.push(said.snippet.slice(at, start), <mark key={i}>{said.snippet.slice(start, end)}</mark>); at = end; });
+  parts.push(said.snippet.slice(at));
+  return <div className="history-said"><span>{said.role === "user" ? "You" : "Agent"}:</span> {parts}{said.count > 1 && <span> (+{said.count - 1} more)</span>}</div>;
+}
+
 export function HomeView({ projects, activeCountByProject, selectedProject, projectIcons, recentSessions, projectSessions, openSessionIds, sessionGroupName, loading, sessionsLoading, contextTreeEnabled, showSessionRowMetrics, showSessionRowMetricsCodex, showSessionRowMetricsOpencode, showProjectStatsChart, projectStatsView, onChangeProjectStatsView, onOpenSession, onOpenSessionBackground, onSelectProject, onNewChat, onAddProject, onRemoveProject, onEditProject, onSaveFolders }: HomeViewProps) {
   const [search, setSearch] = useState("");
+  const history = useHistorySearch(search);
+  // Sessions already listed by title are not repeated.
+  const saidIn = (listed: SessionInfo[], projectPath?: string) => {
+    const ids = new Set(listed.map(s => s.id));
+    return history.hits.filter(h => !ids.has(h.session.id) && (!projectPath || h.session.project_path.toLowerCase() === projectPath.toLowerCase()));
+  };
   // Scroll-driven collapse of the stats strip in the project detail view. Same UX the old
   // preview cards had: scroll down → strip slides up out of view; pull back up at the very
   // top with enough delta (or click the chip) → strip restores. Pulling-up uses a deliberate
@@ -851,7 +878,8 @@ export function HomeView({ projects, activeCountByProject, selectedProject, proj
           {sessionsLoading ? <SessionsLoader /> : isSearching ? (
             <div className="session-list">
               {filteredAll.map(session => <SessionRow key={session.id} session={session} isOpen={openSessionIds.has(session.id)} groupName={sessionGroupName?.[session.id]} onClick={() => onOpenSession(session, selectedProject)} onAddAsTab={() => onOpenSessionBackground(session, selectedProject)} tt={tt} showMetrics={metricsForSession(session)} />)}
-              {filteredAll.length === 0 && <div className="empty-state"><div className="empty-state-desc">No sessions matching "{search}"</div></div>}
+              <ConversationHits hits={saidIn(filteredAll, selectedProject.path)} busy={history.busy} render={(session, said) => <SessionRow key={session.id} said={said} session={session} isOpen={openSessionIds.has(session.id)} groupName={sessionGroupName?.[session.id]} onClick={() => onOpenSession(session, selectedProject)} onAddAsTab={() => onOpenSessionBackground(session, selectedProject)} tt={tt} showMetrics={metricsForSession(session)} />} />
+              {filteredAll.length === 0 && !history.busy && saidIn(filteredAll, selectedProject.path).length === 0 && <div className="empty-state"><div className="empty-state-desc">No sessions matching "{search}"</div></div>}
             </div>
           ) : (
             <>
@@ -1017,13 +1045,15 @@ export function HomeView({ projects, activeCountByProject, selectedProject, proj
 
       <div className="view-fixed-scroll home-scroll-enter">
         {sessionsLoading ? <SessionsLoader /> : (
-          filtered.length > 0 ? (
-            <div className="session-list">
-              {filtered.map(session => <SessionRow key={session.id} session={session} isOpen={openSessionIds.has(session.id)} groupName={sessionGroupName?.[session.id]} onClick={() => onOpenSession(session)} onAddAsTab={() => onOpenSessionBackground(session)} tt={tt} showMetrics={metricsForSession(session)} />)}
-            </div>
-          ) : search ? (
-            <div className="empty-state"><div className="empty-state-desc">No sessions matching "{search}"</div></div>
-          ) : null
+          <>
+            {filtered.length > 0 && (
+              <div className="session-list">
+                {filtered.map(session => <SessionRow key={session.id} session={session} isOpen={openSessionIds.has(session.id)} groupName={sessionGroupName?.[session.id]} onClick={() => onOpenSession(session)} onAddAsTab={() => onOpenSessionBackground(session)} tt={tt} showMetrics={metricsForSession(session)} />)}
+              </div>
+            )}
+            {search && <ConversationHits hits={saidIn(filtered)} busy={history.busy} render={(session, said) => <SessionRow key={session.id} said={said} session={session} isOpen={openSessionIds.has(session.id)} groupName={sessionGroupName?.[session.id]} onClick={() => onOpenSession(session)} onAddAsTab={() => onOpenSessionBackground(session)} tt={tt} showMetrics={metricsForSession(session)} />} />}
+            {search && filtered.length === 0 && !history.busy && saidIn(filtered).length === 0 && <div className="empty-state"><div className="empty-state-desc">No sessions matching "{search}"</div></div>}
+          </>
         )}
       </div>
       {tooltip && <HomeTooltip text={tooltip.text} rect={tooltip.rect} />}

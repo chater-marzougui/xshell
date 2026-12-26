@@ -10,13 +10,15 @@ import { GitBranch, ArrowUp, ArrowDown, RefreshCw, ChevronRight, ChevronDown, Pl
 import { FileExplorerPanel, type ExplorerMode, type OpenPath } from "./FileExplorerPanel";
 import { FileViewer } from "./FileViewer";
 import { QuickOpen } from "./QuickOpen";
-import { NO_FILES, openFile } from "../lib/openFiles";
+import { fileKey as openFileKey, NO_FILES, openFile } from "../lib/openFiles";
+import type { DiffMode } from "../lib/diff";
+import { fileLinkProvider, fileUrlPath } from "../lib/fileLinks";
+import { promptRef } from "../lib/promptRef";
 import { panelShortcut } from "../lib/panelKeys";
 import { createTerminal, onAttention as listenForAttention, openLinkOnModifier } from "../lib/createTerminal";
 import { keyAction } from "../lib/terminalKeys";
 import { formatPaths } from "../lib/terminalPaths";
 import { DROP_PATHS_EVENT } from "../lib/pathDrag";
-import { highlightLine, langForPath } from "../lib/highlight";
 import { fileIconUrl, plainFolderIconUrl } from "../lib/fileIcons";
 import "@xterm/xterm/css/xterm.css";
 import { detectMonoFontFamily, ensureMonoFontsLoaded } from "../lib/fonts";
@@ -250,6 +252,16 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
   // null = share the space evenly with the terminal, until the user drags the splitter.
   const [viewerWidth, setViewerWidth] = useState<number | null>(null);
   const openInViewer = useCallback<OpenPath>((path, opts) => setOpenFiles(s => openFile(s, path, opts)), []);
+  const [repoRoot, setRepoRoot] = useState(tab.projectPath || "");
+  useEffect(() => {
+    if (tab.projectPath) invoke<string>("get_git_root", { cwd: tab.projectPath }).then(setRepoRoot).catch(() => {});
+  }, [tab.projectPath]);
+  const addToPrompt = useCallback((path: string, lines: { start: number; end: number } | null) => {
+    const { projectPath, shellMode, shellId, agent } = tabRef.current;
+    const isAgent = (shellMode || "claude") === "claude";
+    terminalRef.current?.paste(promptRef(path, lines, { root: projectPath || "", agent: agent || "claude", isAgent, shellId }));
+    terminalRef.current?.focus();
+  }, []);
 
   useEffect(() => {
     if (!isActive || !tab.projectPath) return;
@@ -274,16 +286,8 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
   const [gitStatus, setGitStatus] = useState<GitStatus | null>(null);
   const [gitCommits, setGitCommits] = useState<GitCommit[]>([]);
   const [gitRefreshing, setGitRefreshing] = useState(false);
-  // The git panel's bottom area is a Diff/History tab pair. History shows by default; clicking
-  // a changed file in the status list switches to Diff and loads that file's diff.
   // Top-level git-panel tabs: "changes" (file list + diff) and "history" (commit log).
   const [panelTab, setPanelTab] = useState<"changes" | "history">("changes");
-  const [selectedDiff, setSelectedDiff] = useState<{ path: string; mode: DiffMode } | null>(null);
-  // User-resizable height (px) of the bottom Diff/History panel — dragged via the splitter
-  // between it and the changes list above.
-  const [gitBottomHeight, setGitBottomHeight] = useState(300);
-  // Bumped on every git-status fetch so an open diff re-pulls and reflects fresh edits.
-  const [gitTick, setGitTick] = useState(0);
   // Branch dropdown anchor — null when closed. The chip in the panel header opens the
   // dropdown next to itself; we capture the rect on open and reuse it for positioning.
   const [branchDropdown, setBranchDropdown] = useState<{ rect: DOMRect; el: HTMLElement } | null>(null);
@@ -365,7 +369,15 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
     // special glyphs and 1.3 stretched every cell 30% taller. No lineHeight here == xterm's
     // default 1.0, so block/pixel art lands on a correct cell aspect ratio.
     // window.open() is a no-op in the webview, so links go through the backend to the OS browser.
-    const openUrl = (url: string) => { invoke("open_url", { url }).catch(() => {}); };
+    const resolvePaths = (printed: string[]): Promise<(string | null)[]> => {
+      const root = tabRef.current.projectPath;
+      return root ? invoke("resolve_paths", { root, printed }) : Promise.resolve([]);
+    };
+    const openUrl = (url: string) => {
+      const path = fileUrlPath(url);
+      if (path) resolvePaths([path]).then(([found]) => { if (found) openInViewer(found, { keep: true }); }).catch(() => {});
+      else invoke("open_url", { url }).catch(() => {});
+    };
     const term = createTerminal({
       theme: paletteFor(theme, terminalBgColor),
       fontFamily: detectMonoFontFamily(),
@@ -379,6 +391,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
       allowProposedApi: true,
       minimumContrastRatio: 1,
     }, openUrl);
+    term.registerLinkProvider(fileLinkProvider(term, { resolve: resolvePaths, open: (path, line) => openInViewer(path, { keep: true, line }) }));
     listenForAttention(term, () => onAttentionRef.current(tabRef.current.id));
 
     const fitAddon = new FitAddon();
@@ -712,7 +725,6 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
       prevFileKeysRef.current = currentKeys;
       gitPolledOnceRef.current = true;
       setGitStatus(status);
-      setGitTick(t => t + 1); // nudge the open diff to re-pull (catches edits to the shown file)
       if (changed.size > 0) {
         setRecentlyChangedPaths(changed);
         if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
@@ -764,7 +776,6 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
   const handleDiscardFile = useCallback(async (path: string, mode: DiffMode) => {
     if (!tab.projectPath) return;
     try { await invoke("git_discard", { cwd: tab.projectPath, path, mode }); } catch (_) {}
-    setSelectedDiff(prev => (prev && prev.path === path ? null : prev));
     fetchGitStatus();
   }, [tab.projectPath, fetchGitStatus]);
 
@@ -963,7 +974,9 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
   }, [showGitPanel, panelTab, gitStatus?.ahead, gitStatus?.branch, fetchGitLog]);
 
   // Click a file in the status list → show its diff in the Diff tab.
-  const selectDiff = useCallback((path: string, mode: DiffMode) => { setSelectedDiff({ path, mode }); setPanelTab("changes"); }, []);
+  const selectDiff = useCallback((path: string, mode: DiffMode) => { setOpenFiles(s => openFile(s, path, { diff: mode })); }, []);
+  const activeFile = openFiles.files.find(f => openFileKey(f) === openFiles.active);
+  const selectedDiff = activeFile?.diff ? { path: activeFile.path, mode: activeFile.diff } : null;
 
   // Clear any pending highlight timer on unmount
   useEffect(() => () => { if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current); }, []);
@@ -1011,45 +1024,10 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
     document.body.style.userSelect = "none";
   }, []);
 
-  // Vertical splitter between the changes list and the Diff/History panel — drag up = taller.
-  const onGitBottomSplitterDown = useCallback((e: React.PointerEvent) => {
-    e.preventDefault();
-    const startY = e.clientY;
-    const startH = gitBottomHeight;
-    // Clamp against the actual panel height so the diff/history area can be dragged from a thin
-    // sliver up to nearly the whole panel (leaving the header + a couple of changes rows).
-    const panelH = e.currentTarget.parentElement?.clientHeight ?? window.innerHeight;
-    const maxH = Math.max(80, panelH - 90);
-    const onMove = (ev: PointerEvent) => setGitBottomHeight(Math.max(60, Math.min(maxH, startH + (startY - ev.clientY))));
-    const onUp = () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      document.body.style.cursor = "";
-      document.body.style.userSelect = "";
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    document.body.style.cursor = "row-resize";
-    document.body.style.userSelect = "none";
-  }, [gitBottomHeight]);
-
   const stagedFiles = (gitStatus?.files || []).filter(f => f.staged !== " " && f.staged !== "?");
   const unstagedFiles = (gitStatus?.files || []).filter(f => f.unstaged !== " " && f.staged !== "?");
   const untrackedFiles = (gitStatus?.files || []).filter(f => f.staged === "?");
   const totalChanges = (gitStatus?.files.length) || 0;
-
-  // On opening the git panel (fresh terminal / after restart), default to showing the first
-  // change's diff — pick the first file in display order (Staged → Changes → Untracked) when
-  // nothing is selected yet. Leaves an existing selection alone.
-  useEffect(() => {
-    if (!showGitPanel || selectedDiff) return;
-    const first = stagedFiles[0] || unstagedFiles[0] || untrackedFiles[0];
-    if (!first) return;
-    const mode: DiffMode = first.staged === "?" ? "untracked" : first.staged !== " " ? "staged" : "unstaged";
-    const postRename = first.path.includes(" -> ") ? first.path.split(" -> ").pop()! : first.path;
-    setSelectedDiff({ path: postRename, mode });
-    setPanelTab("changes");
-  }, [showGitPanel, selectedDiff, stagedFiles, unstagedFiles, untrackedFiles]);
 
   const gitCounts = [
     gitStatus?.ahead ? `↑${gitStatus.ahead} ahead` : null,
@@ -1130,7 +1108,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
           <>
             <div className="terminal-splitter" onPointerDown={onViewerSplitterDown} />
             <div className="file-viewer" style={viewerWidth === null ? undefined : { flex: `0 1 ${viewerWidth}px` }}>
-              <FileViewer state={openFiles} onChange={setOpenFiles} rootPath={tab.projectPath} visible={isActive} />
+              <FileViewer state={openFiles} onChange={setOpenFiles} rootPath={tab.projectPath} repoRoot={repoRoot} visible={isActive} onGitChanged={fetchGitStatus} onAddToPrompt={addToPrompt} />
             </div>
           </>
         )}
@@ -1179,12 +1157,6 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
                     {stagedFiles.length > 0 && <GitSection label="Staged" files={stagedFiles} column="staged" tree={gitChangesTree} highlightedPaths={recentlyChangedPaths} selectedPath={selectedDiff?.path ?? null} selectedColumn={selectedDiff?.mode ?? null} activePath={gitCtx?.postRename ?? null} activeColumn={gitCtx?.column ?? null} onSelect={selectDiff} onStage={handleStageFile} onUnstage={handleUnstageFile} onStageAll={handleStageAll} onUnstageAll={handleUnstageAll} onContext={openGitCtx} showTt={showTtDelayed} hideTt={hideTtNow} />}
                     {unstagedFiles.length > 0 && <GitSection label="Changes" files={unstagedFiles} column="unstaged" tree={gitChangesTree} highlightedPaths={recentlyChangedPaths} selectedPath={selectedDiff?.path ?? null} selectedColumn={selectedDiff?.mode ?? null} activePath={gitCtx?.postRename ?? null} activeColumn={gitCtx?.column ?? null} onSelect={selectDiff} onStage={handleStageFile} onUnstage={handleUnstageFile} onStageAll={handleStageAll} onUnstageAll={handleUnstageAll} onContext={openGitCtx} showTt={showTtDelayed} hideTt={hideTtNow} />}
                     {untrackedFiles.length > 0 && <GitSection label="Untracked" files={untrackedFiles} column="untracked" tree={gitChangesTree} highlightedPaths={recentlyChangedPaths} selectedPath={selectedDiff?.path ?? null} selectedColumn={selectedDiff?.mode ?? null} activePath={gitCtx?.postRename ?? null} activeColumn={gitCtx?.column ?? null} onSelect={selectDiff} onStage={handleStageFile} onUnstage={handleUnstageFile} onStageAll={handleStageAll} onUnstageAll={handleUnstageAll} onContext={openGitCtx} showTt={showTtDelayed} hideTt={hideTtNow} />}
-                  </div>
-                  <div className="git-hsplitter" onPointerDown={onGitBottomSplitterDown} onMouseEnter={(e) => showTt("Drag to resize", e.currentTarget)} onMouseLeave={hideTt} />
-                  <div className="git-bottom" style={{ height: gitBottomHeight }}>
-                    <div className="git-tab-body">
-                      <DiffView cwd={tab.projectPath || "."} file={selectedDiff} version={gitTick} />
-                    </div>
                   </div>
                 </>
               ) : (
@@ -1285,8 +1257,6 @@ function basename(p: string): string {
   const i = Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\"));
   return i >= 0 ? p.slice(i + 1) : p;
 }
-
-type DiffMode = "staged" | "unstaged" | "untracked";
 
 // ── Git changes folder tree ───────────────────────────────────────────
 // Each changed file is grouped under its directory (VS Code-style), with single-child folder
@@ -1406,117 +1376,6 @@ function GitHistoryList({ commits, showTt, hideTt }: { commits: GitCommit[]; sho
         </div>
       ))}
     </div>
-  );
-}
-
-// ── Unified diff (git panel Diff tab) ─────────────────────────────────
-// Hand-rendered: fetch `git diff` text via the git_diff command and lay it out inline with
-// +/-/context coloring, old/new line gutters, a file header with +/- stats, and per-line
-// syntax highlighting (highlight.js, themed in App.css).
-type DiffRow = { kind: "hunk" | "add" | "del" | "ctx" | "note"; text: string; oldNo: number | null; newNo: number | null; section?: string; hunkNo?: number };
-
-function parseDiff(diff: string): DiffRow[] {
-  const rows: DiffRow[] = [];
-  let oldNo = 0, newNo = 0, hunkNo = 0;
-  for (const raw of diff.split("\n")) {
-    if (raw.startsWith("@@")) {
-      // @@ -oldStart,oldCount +newStart,newCount @@ optional-section-heading
-      const m = /@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)/.exec(raw);
-      let label = raw, section = "";
-      if (m) {
-        oldNo = parseInt(m[1], 10); newNo = parseInt(m[3], 10);
-        const count = m[4] ? parseInt(m[4], 10) : 1;
-        label = `Lines ${newNo}–${count > 0 ? newNo + count - 1 : newNo}`;
-        section = (m[5] || "").trim();
-      }
-      hunkNo++;
-      rows.push({ kind: "hunk", text: label, section, hunkNo, oldNo: null, newNo: null });
-      continue;
-    }
-    // Skip the file-header noise — the panel already knows which file this is.
-    if (/^(diff --git|index |--- |\+\+\+ |new file|deleted file|old mode|new mode|similarity |dissimilarity |rename |copy )/.test(raw)) continue;
-    if (raw.startsWith("Binary files") || raw.startsWith("GIT binary patch")) { rows.push({ kind: "note", text: "Binary file — no text diff", oldNo: null, newNo: null }); continue; }
-    if (raw.startsWith("\\")) { rows.push({ kind: "note", text: raw.replace(/^\\ /, ""), oldNo: null, newNo: null }); continue; }
-    if (raw === "") continue; // trailing blank from the split
-    if (raw.startsWith("+")) { rows.push({ kind: "add", text: raw.slice(1), oldNo: null, newNo: newNo++ }); continue; }
-    if (raw.startsWith("-")) { rows.push({ kind: "del", text: raw.slice(1), oldNo: oldNo++, newNo: null }); continue; }
-    rows.push({ kind: "ctx", text: raw.startsWith(" ") ? raw.slice(1) : raw, oldNo: oldNo++, newNo: newNo++ });
-  }
-  return rows;
-}
-
-function DiffView({ cwd, file, version }: { cwd: string; file: { path: string; mode: DiffMode } | null; version: number }) {
-  const [diff, setDiff] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  // Clear the previous file's diff the moment a different file is selected, so the loading
-  // spinner shows instead of briefly flashing the old file's diff. Not keyed on `version`, so
-  // the periodic background refresh updates in place without flicker.
-  useEffect(() => { setDiff(null); setError(null); }, [cwd, file?.path, file?.mode]);
-
-  useEffect(() => {
-    if (!file) { setDiff(null); setError(null); return; }
-    let alive = true;
-    setLoading(true); setError(null);
-    invoke<string>("git_diff", { cwd, path: file.path, mode: file.mode })
-      .then((d) => { if (alive) setDiff(d); })
-      .catch((e) => { if (alive) { setError(String(e)); setDiff(null); } })
-      .finally(() => { if (alive) setLoading(false); });
-    return () => { alive = false; };
-  }, [cwd, file?.path, file?.mode, version]);
-
-  const lang = file ? langForPath(file.path) : null;
-  // Parse + highlight once per (diff, language) rather than on every render.
-  const model = useMemo(() => {
-    if (!diff) return null;
-    const rows = parseDiff(diff);
-    let adds = 0, dels = 0;
-    for (const r of rows) { if (r.kind === "add") adds++; else if (r.kind === "del") dels++; }
-    const rendered = rows.map((r) => ({ row: r, html: (r.kind === "add" || r.kind === "del" || r.kind === "ctx") ? highlightLine(r.text, lang) : null }));
-    return { rendered, adds, dels };
-  }, [diff, lang]);
-
-  if (!file) return <div className="git-panel-empty">Select a file to view its diff</div>;
-  if (loading && diff === null) return <div className="diff-loading"><span className="diff-spin" /><span>Loading diff…</span></div>;
-  if (error) return <div className="git-panel-empty">{error}</div>;
-  if (!model || model.rendered.length === 0) return <div className="git-panel-empty">No changes</div>;
-
-  const modeLabel = file.mode === "staged" ? "Staged" : file.mode === "untracked" ? "Untracked" : "Changes";
-  return (
-    <>
-      <div className="diff-header">
-        <span className="diff-header-name" title={file.path}>{basename(file.path)}</span>
-        <span className="diff-header-mode">{modeLabel}</span>
-        <span className="diff-header-stats">
-          {model.adds > 0 && <span className="diff-stat-add">+{model.adds}</span>}
-          {model.dels > 0 && <span className="diff-stat-del">-{model.dels}</span>}
-        </span>
-      </div>
-      <div className="diff-scroll">
-        <div className="diff-view">
-          {model.rendered.map(({ row: r, html }, i) => {
-        if (r.kind === "hunk") return (
-          <div key={i} className="diff-hunk">
-            <span className="diff-hunk-label">Hunk {r.hunkNo}: {r.text}</span>
-            {r.section ? <span className="diff-hunk-ctx">{r.section}</span> : null}
-          </div>
-        );
-        if (r.kind === "note") return <div key={i} className="diff-row diff-note">{r.text}</div>;
-        return (
-          <div key={i} className={`diff-row diff-${r.kind}`}>
-            <span className="diff-gutter">{r.oldNo ?? ""}</span>
-            <span className="diff-gutter">{r.newNo ?? ""}</span>
-            <span className="diff-sign">{r.kind === "add" ? "+" : r.kind === "del" ? "-" : ""}</span>
-            {html !== null
-              ? <span className="diff-text" dangerouslySetInnerHTML={{ __html: html }} />
-              : <span className="diff-text">{r.text || " "}</span>}
-          </div>
-        );
-      })}
-        </div>
-      </div>
-    </>
   );
 }
 

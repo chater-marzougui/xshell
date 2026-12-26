@@ -1,10 +1,11 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { ArrowDown, ArrowUp, BookOpen, Code, FolderOpen, Search, X } from "lucide-react";
+import { ArrowDown, ArrowUp, BookOpen, Code, FileDiff, FolderOpen, MessageSquarePlus, Search, X } from "lucide-react";
+import { DiffReview } from "./DiffReview";
 import { fileIconUrl } from "../lib/fileIcons";
 import { findInText, type TextMatch } from "../lib/findInText";
 import { codeChunks, highlightLines, langForPath } from "../lib/highlight";
-import { closeFile, openFile, type OpenFiles } from "../lib/openFiles";
+import { closeFile, fileKey, openFile, type OpenFiles } from "../lib/openFiles";
 import { renderMarkdown, stripFrontmatter } from "../markdown";
 
 type FileView =
@@ -145,42 +146,81 @@ function ImageView({ path, version }: { path: string; version: string }) {
   return <div className="file-image">{src && <img src={src} alt={baseName(path)} onError={() => setFailed(true)} />}</div>;
 }
 
+export type LineSpan = { start: number; end: number };
+
+const lineOf = (node: Node): HTMLElement | null => (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>(".code-line") ?? null;
+
+// Lines covered by the selection inside `root`.
+function selectedLines(root: HTMLElement): LineSpan | null {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed || !selection.rangeCount) return null;
+  const range = selection.getRangeAt(0);
+  if (!root.contains(range.commonAncestorContainer)) return null;
+  const rows = [lineOf(range.startContainer), lineOf(range.endContainer)];
+  if (!rows[0] || !rows[1]) return null;
+  const [start, end] = rows.map(r => Number(r!.dataset.n));
+  // Selecting to the very start of a line does not include that line.
+  const before = document.createRange();
+  before.setStart(rows[1], 0);
+  before.setEnd(range.endContainer, range.endOffset);
+  return { start, end: end > start && before.toString() === "" ? end - 1 : end };
+}
+
 interface Props {
+  // Folder of the terminal, and the repository it is in (diff paths are relative to that).
+  repoRoot: string;
+  onGitChanged: () => void;
+  onAddToPrompt: (path: string, lines: LineSpan | null) => void;
   state: OpenFiles;
   onChange: (update: (prev: OpenFiles) => OpenFiles) => void;
   rootPath: string;
   visible: boolean;
 }
 
-export function FileViewer({ state, onChange, rootPath, visible }: Props) {
-  const path = state.active!;
+export function FileViewer({ state, onChange, rootPath, repoRoot, visible, onGitChanged, onAddToPrompt }: Props) {
+  const active = state.files.find(f => fileKey(f) === state.active) ?? state.files[0];
+  const inRepo = (path: string) => `${repoRoot}/${path}`.replace(/\//g, repoRoot.includes("\\") ? "\\" : "/");
   return (
     <>
       <div className="file-tabs" role="tablist">
         {state.files.map(f => (
-          <div key={f.path} role="tab" aria-selected={f.path === path} title={f.path}
-            className={`file-tab ${f.path === path ? "active" : ""} ${f.preview ? "preview" : ""}`}
-            onClick={() => onChange(s => openFile(s, f.path))}
-            onDoubleClick={() => onChange(s => openFile(s, f.path, { keep: true }))}
-            onAuxClick={e => { if (e.button === 1) onChange(s => closeFile(s, f.path)); }}>
-            <img src={fileIconUrl(baseName(f.path))} alt="" draggable={false} />
+          <div key={fileKey(f)} role="tab" aria-selected={f === active} title={f.diff ? `Changes in ${f.path}` : f.path}
+            className={`file-tab ${f === active ? "active" : ""} ${f.preview ? "preview" : ""}`}
+            onClick={() => onChange(s => openFile(s, f.path, { diff: f.diff }))}
+            onDoubleClick={() => onChange(s => openFile(s, f.path, { keep: true, diff: f.diff }))}
+            onAuxClick={e => { if (e.button === 1) onChange(s => closeFile(s, fileKey(f))); }}>
+            {f.diff ? <FileDiff size={14} /> : <img src={fileIconUrl(baseName(f.path))} alt="" draggable={false} />}
             <span>{baseName(f.path)}</span>
-            <button aria-label={`Close ${baseName(f.path)}`} onClick={e => { e.stopPropagation(); onChange(s => closeFile(s, f.path)); }}><X size={11} /></button>
+            <button aria-label={`Close ${baseName(f.path)}`} onClick={e => { e.stopPropagation(); onChange(s => closeFile(s, fileKey(f))); }}><X size={11} /></button>
           </div>
         ))}
       </div>
-      <FileBody key={path} path={path} rootPath={rootPath} target={state.target} visible={visible} />
+      {active.diff
+        ? (
+          <div className="file-body" key={fileKey(active)}>
+            <DiffReview cwd={rootPath} path={active.path} mode={active.diff} visible={visible} onChanged={onGitChanged}
+              onOpenFile={line => onChange(s => openFile(s, inRepo(active.path), { keep: true, line }))}
+              onAddToPrompt={lines => onAddToPrompt(inRepo(active.path), lines)} />
+          </div>
+        )
+        : <FileBody key={active.path} path={active.path} rootPath={rootPath} target={state.target} visible={visible} onAddToPrompt={lines => onAddToPrompt(active.path, lines)} />}
     </>
   );
 }
 
-function FileBody({ path, rootPath, target, visible }: { path: string; rootPath: string; target?: OpenFiles["target"]; visible: boolean }) {
+function FileBody({ path, rootPath, target, visible, onAddToPrompt }: { path: string; rootPath: string; target?: OpenFiles["target"]; visible: boolean; onAddToPrompt: (lines: LineSpan | null) => void }) {
   const { view, error } = useFileView(path, visible);
   const isMarkdown = /\.(md|markdown)$/i.test(path);
   const [rendered, setRendered] = useState(isMarkdown && !target);
   const [findOpen, setFindOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   useEffect(() => { if (target) setRendered(false); }, [target?.seq]);
+  const [selection, setSelection] = useState<LineSpan | null>(null);
+  useEffect(() => {
+    const update = () => setSelection(rootRef.current && selectedLines(rootRef.current));
+    document.addEventListener("selectionchange", update);
+    return () => document.removeEventListener("selectionchange", update);
+  }, []);
 
   const canFind = view?.kind === "text";
   const openFind = () => { setRendered(false); setFindOpen(true); };
@@ -190,9 +230,13 @@ function FileBody({ path, rootPath, target, visible }: { path: string; rootPath:
   return (
     <div className="file-body" ref={rootRef} tabIndex={-1} onKeyDown={e => {
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f" && canFind) { e.preventDefault(); openFind(); }
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "l") { e.preventDefault(); onAddToPrompt(selection); }
     }}>
       <div className="file-bar">
         <span className="file-bar-path" title={path}>{shownPath}</span>
+        <button onMouseDown={e => e.preventDefault()} onClick={() => onAddToPrompt(selection)} title="Add to the prompt (Ctrl+L)">
+          <MessageSquarePlus size={13} />{selection && <span>{selection.end > selection.start ? `Lines ${selection.start}–${selection.end}` : `Line ${selection.start}`}</span>}
+        </button>
         {isMarkdown && canFind && (
           <button onClick={() => { setFindOpen(false); setRendered(r => !r); }} title={rendered ? "Show source" : "Show formatted"}>{rendered ? <Code size={13} /> : <BookOpen size={13} />}</button>
         )}

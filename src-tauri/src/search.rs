@@ -270,46 +270,78 @@ pub fn read_view(path: &Path, known: Option<&str>) -> Result<FileView, String> {
     })
 }
 
+// Turn a path printed in a terminal into a real file. Relative paths start at `root`; a bare or
+// partial path is accepted when exactly one project file ends with it.
+pub fn resolve_path(root: &Path, entries: &dyn Fn() -> Arc<Vec<Entry>>, printed: &str) -> Option<String> {
+    let file = |p: std::path::PathBuf| p.is_file().then(|| p.to_string_lossy().replace('/', std::path::MAIN_SEPARATOR_STR));
+    if let Some(rest) = printed.strip_prefix("~/").or(printed.strip_prefix("~\\")) { return file(dirs::home_dir()?.join(rest)); }
+    // Git Bash writes C:\dir as /c/dir.
+    let bytes = printed.as_bytes();
+    if cfg!(windows) && bytes.len() > 3 && bytes[0] == b'/' && bytes[1].is_ascii_alphabetic() && bytes[2] == b'/' {
+        return file(format!("{}:{}", bytes[1] as char, &printed[2..]).into());
+    }
+    let rel = printed.replace('\\', "/");
+    let rel = rel.strip_prefix("./").unwrap_or(&rel);
+    if let Some(found) = file(root.join(rel)) { return Some(found); }
+    if Path::new(printed).is_absolute() || rel.starts_with("..") { return None; }
+    if let Some(found) = rel.strip_prefix("a/").or(rel.strip_prefix("b/")).and_then(|r| file(root.join(r))) { return Some(found); }
+    let suffix = format!("/{rel}");
+    let entries = entries();
+    let mut matches = entries.iter().filter(|e| !e.is_dir && e.rel.ends_with(&suffix));
+    match (matches.next(), matches.next()) {
+        (Some(only), None) => file(root.join(&only.rel)),
+        _ => None,
+    }
+}
+
 // ── Commands ───────────────────────────────────────────────────────────
 
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+pub async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(work).await.map_err(|e| e.to_string())
 }
 
 type NameIndex = Mutex<HashMap<(String, bool), Arc<Vec<Entry>>>>;
 
-// `refresh` rebuilds the in-memory list; callers set it when a search starts, not per keystroke.
-#[tauri::command]
-pub async fn find_files(root: String, query: String, files_only: bool, include_ignored: bool, refresh: bool, limit: usize) -> Result<Vec<NameHit>, String> {
+// The in-memory file list of a project, read from disk on first use or when `refresh` is set.
+fn indexed(root: &str, include_ignored: bool, refresh: bool) -> Arc<Vec<Entry>> {
     static INDEX: OnceLock<NameIndex> = OnceLock::new();
-    blocking(move || {
-        let index = INDEX.get_or_init(Default::default);
-        let root_path = Path::new(&root);
-        let key = (root.clone(), include_ignored);
-        let cached = index.lock().unwrap().get(&key).cloned().filter(|_| !refresh);
-        let entries = cached.unwrap_or_else(|| {
-            let entries = Arc::new(list_entries(root_path, include_ignored));
-            let mut index = index.lock().unwrap();
-            if index.len() >= 8 { index.clear(); } // a handful of open projects at most
-            index.insert(key, entries.clone());
-            entries
-        });
-        fuzzy(root_path, &entries, &query, files_only, limit)
-    }).await
+    let index = INDEX.get_or_init(Default::default);
+    let key = (root.to_string(), include_ignored);
+    if let Some(cached) = index.lock().unwrap().get(&key).filter(|_| !refresh) { return cached.clone(); }
+    let entries = Arc::new(list_entries(Path::new(root), include_ignored));
+    let mut index = index.lock().unwrap();
+    if index.len() >= 8 { index.clear(); } // a handful of open projects at most
+    index.insert(key, entries.clone());
+    entries
 }
 
-// A new search with the same `search_id` cancels the previous one.
+// Callers set `refresh` when a search starts, not per keystroke.
 #[tauri::command]
-pub async fn find_text(search_id: String, root: String, query: TextQuery, on_files: Channel<Vec<FileMatches>>) -> Result<bool, String> {
+pub async fn find_files(root: String, query: String, files_only: bool, include_ignored: bool, refresh: bool, limit: usize) -> Result<Vec<NameHit>, String> {
+    blocking(move || fuzzy(Path::new(&root), &indexed(&root, include_ignored, refresh), &query, files_only, limit)).await
+}
+
+#[tauri::command]
+pub async fn resolve_paths(root: String, printed: Vec<String>) -> Result<Vec<Option<String>>, String> {
+    blocking(move || printed.iter().map(|p| resolve_path(Path::new(&root), &|| indexed(&root, false, false), p)).collect()).await
+}
+
+// Runs `work` with a flag that turns true when another call with the same `id` starts.
+pub async fn latest_only<T: Send + 'static>(id: String, work: impl FnOnce(&AtomicBool) -> T + Send + 'static) -> Result<T, String> {
     static RUNNING: OnceLock<Mutex<HashMap<String, Arc<AtomicBool>>>> = OnceLock::new();
     let running = RUNNING.get_or_init(Default::default);
     let cancelled = Arc::new(AtomicBool::new(false));
-    if let Some(previous) = running.lock().unwrap().insert(search_id.clone(), cancelled.clone()) { previous.store(true, Ordering::Relaxed); }
+    if let Some(previous) = running.lock().unwrap().insert(id.clone(), cancelled.clone()) { previous.store(true, Ordering::Relaxed); }
     let flag = cancelled.clone();
-    let results = blocking(move || search_text(Path::new(&root), &query, &flag, |files| { let _ = on_files.send(files); })).await?;
+    let result = blocking(move || work(&flag)).await;
     let mut running = running.lock().unwrap();
-    if running.get(&search_id).map_or(false, |current| Arc::ptr_eq(current, &cancelled)) { running.remove(&search_id); }
-    results
+    if running.get(&id).map_or(false, |current| Arc::ptr_eq(current, &cancelled)) { running.remove(&id); }
+    result
+}
+
+#[tauri::command]
+pub async fn find_text(search_id: String, root: String, query: TextQuery, on_files: Channel<Vec<FileMatches>>) -> Result<bool, String> {
+    latest_only(search_id, move |cancelled| search_text(Path::new(&root), &query, cancelled, |files| { let _ = on_files.send(files); })).await?
 }
 
 #[tauri::command]
@@ -493,6 +525,36 @@ mod tests {
         let t = tree(&[("a.bin", b"needle\0needle"), ("b.txt", b"needle")]);
         assert_eq!(find(&t, q("needle")).files.len(), 1);
         assert!(run(t.path(), &q("needle"), &AtomicBool::new(true)).unwrap().files.is_empty());
+    }
+
+    #[test]
+    fn printed_paths_resolve_to_files() {
+        let t = tree(&[("src/a.ts", b""), ("lib/a.ts", b""), ("src/deep/only.rs", b""), ("my dir/b.txt", b"")]);
+        let entries = || Arc::new(list_entries(t.path(), false));
+        let resolve = |p: &str| resolve_path(t.path(), &entries, p).map(|r| relative(t.path(), Path::new(&r)));
+        let is = |p: &str, rel: &str| assert_eq!(resolve(p).as_deref(), Some(rel), "{p}");
+        is("src/a.ts", "src/a.ts");
+        is("./src/a.ts", "src/a.ts");
+        is("src\\a.ts", "src/a.ts");
+        is("my dir/b.txt", "my dir/b.txt");
+        is(&t.path().join("src").join("a.ts").to_string_lossy(), "src/a.ts");
+        is("only.rs", "src/deep/only.rs");
+        is("deep/only.rs", "src/deep/only.rs");
+        // git diff prefixes
+        is("b/src/a.ts", "src/a.ts");
+        assert_eq!(resolve("a.ts"), None, "ambiguous");
+        assert_eq!(resolve("src"), None, "a folder");
+        assert_eq!(resolve("nope.ts"), None);
+        assert_eq!(resolve("nly.rs"), None, "not a whole name");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn git_bash_paths_resolve() {
+        let t = tree(&[("a.txt", b"")]);
+        let p = t.path().join("a.txt").to_string_lossy().replace('\\', "/");
+        let bash = format!("/{}{}", p[..1].to_lowercase(), &p[2..]);
+        assert!(resolve_path(t.path(), &|| Arc::new(vec![]), &bash).is_some(), "{bash}");
     }
 
     #[test]

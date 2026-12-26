@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { closeFile, NO_FILES, openFile } from "./openFiles";
+import { closeFile, fileKey, NO_FILES, openFile } from "./openFiles";
 
 const paths = (s: { files: { path: string }[] }) => s.files.map(f => f.path);
 
@@ -33,4 +33,11 @@ test("closing the active file shows its neighbour", () => {
   expect(closeFile(s, "c").active).toBe("b");
   expect(closeFile(s, "a").active).toBe("c");
   expect(closeFile(openFile(NO_FILES, "a"), "a")).toEqual(NO_FILES);
+});
+test("a file and its changes are separate tabs", () => {
+  const s = openFile(openFile(NO_FILES, "a", { keep: true }), "a", { diff: "unstaged" });
+  expect(s.files).toHaveLength(2);
+  expect(s.active).toBe(fileKey(s.files[1]));
+  expect(closeFile(s, s.active!).active).toBe("a");
+  expect(openFile(s, "a", { diff: "staged" }).files.map(f => f.diff)).toEqual([undefined, "staged"]);
 });

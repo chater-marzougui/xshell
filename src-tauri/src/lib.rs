@@ -10,6 +10,8 @@ use std::time::{Duration, SystemTime};
 use tauri::ipc::{Channel, Response};
 use tauri::State;
 
+mod history;
+mod hunks;
 mod live;
 mod search;
 
@@ -1620,11 +1622,18 @@ fn normalize_git_path(p: &str) -> &str {
 // terminal cwd is a subdirectory. --no-ext-diff ignores external diff drivers (diff.external /
 // `.gitattributes` diff=<driver>) that would otherwise print nothing; --no-color keeps ANSI out.
 #[tauri::command]
+async fn get_git_root(cwd: String) -> String {
+    // git prints forward slashes everywhere; the rest of the app uses the platform's.
+    git_root(&cwd).replace('/', std::path::MAIN_SEPARATOR_STR)
+}
+
+#[tauri::command]
 async fn git_diff(cwd: String, path: String, mode: String) -> Result<String, String> {
     let p = normalize_git_path(&path).to_string();
     let root = git_root(&cwd);
     let mut cmd = git_cmd(&root);
-    cmd.arg("diff").arg("--no-ext-diff").arg("--no-color");
+    // User settings must not change the format: single hunks are fed back to `git apply`.
+    cmd.args(["-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false", "diff", "--no-ext-diff", "--no-textconv", "--no-color"]);
     if mode == "untracked" {
         cmd.arg("--no-index").arg("--").arg("/dev/null").arg(&p);
         let out = cmd.output().map_err(|e| format!("git diff failed: {}", e))?;
@@ -3310,7 +3319,7 @@ pub fn run() {
                 .build()?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![list_claude_projects, get_sessions, get_all_recent_sessions, get_session_messages, read_image_base64, save_dropped_file, read_text_file, reveal_in_explorer, list_dir, search::find_files, search::find_text, search::view_file, open_url, get_username, get_home_dir, get_project_skills, get_project_memories, get_git_status, get_git_log, git_diff, git_stage, git_unstage, git_discard, list_git_branches, git_checkout, list_project_session_ids, detect_session_branch, probe_statusline_setup, get_global_rate_limits, detect_agent_binary, list_codex_projects, list_cursor_projects, list_opencode_projects, list_antigravity_projects, get_codex_context, get_cursor_context, get_opencode_context, get_antigravity_context, get_claude_cost_summary, get_codex_usage, spawn_terminal, write_terminal, resize_terminal, close_terminal, get_live_agents])
+        .invoke_handler(tauri::generate_handler![list_claude_projects, get_sessions, get_all_recent_sessions, get_session_messages, read_image_base64, save_dropped_file, read_text_file, reveal_in_explorer, list_dir, search::find_files, search::find_text, search::view_file, search::resolve_paths, hunks::git_apply_hunk, history::search_history, open_url, get_username, get_home_dir, get_project_skills, get_project_memories, get_git_status, get_git_log, git_diff, get_git_root, git_stage, git_unstage, git_discard, list_git_branches, git_checkout, list_project_session_ids, detect_session_branch, probe_statusline_setup, get_global_rate_limits, detect_agent_binary, list_codex_projects, list_cursor_projects, list_opencode_projects, list_antigravity_projects, get_codex_context, get_cursor_context, get_opencode_context, get_antigravity_context, get_claude_cost_summary, get_codex_usage, spawn_terminal, write_terminal, resize_terminal, close_terminal, get_live_agents])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

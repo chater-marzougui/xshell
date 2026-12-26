@@ -1,4 +1,4 @@
-import { Terminal, type ITerminalOptions } from "@xterm/xterm";
+import { Terminal, type ITerminalInitOnlyOptions, type ITerminalOptions } from "@xterm/xterm";
 
 // Ctrl+click (Cmd+click on macOS) opens links; a plain click stays free for selecting text.
 export function openLinkOnModifier(openUrl: (url: string) => void) {
@@ -9,10 +9,10 @@ export function openLinkOnModifier(openUrl: (url: string) => void) {
   };
 }
 
-export function createTerminal(options: ITerminalOptions, openUrl: (url: string) => void): Terminal {
+export function createTerminal(options: ITerminalOptions & ITerminalInitOnlyOptions, openUrl: (url: string) => void): Terminal {
   // Without a linkHandler xterm asks with confirm() and then calls window.open(), which does
-  // nothing in the webview. This covers OSC 8 links; WebLinksAddon covers plain URLs.
-  return new Terminal({ ...options, linkHandler: { activate: openLinkOnModifier(openUrl) } });
+  // nothing in the webview. This covers OSC 8 links, including file:// ones; WebLinksAddon covers plain URLs.
+  return new Terminal({ ...options, linkHandler: { allowNonHttpProtocols: true, activate: openLinkOnModifier(openUrl) } });
 }
 
 // Calls back when the program in the terminal asks for the user's attention: the bell, or one of
