@@ -854,10 +854,9 @@ fn save_dropped_file(bytes_base64: String, name: String) -> Result<String, Strin
 // Called once at startup — the dir only ever grows otherwise (screenshots, dropped images...).
 fn cleanup_old_dropped_files() {
     use std::time::{Duration, SystemTime};
-    let dir = std::env::temp_dir().join("xshell-clipboard");
-    let Ok(entries) = fs::read_dir(&dir) else { return };
     let cutoff = Duration::from_secs(3 * 24 * 60 * 60);
-    for entry in entries.flatten() {
+    let dirs = [std::env::temp_dir().join("xshell-clipboard"), sketch::drawing_dir()];
+    for entry in dirs.iter().filter_map(|d| fs::read_dir(d).ok()).flatten().flatten() {
         let Ok(meta) = entry.metadata() else { continue };
         let Ok(modified) = meta.modified() else { continue };
         if SystemTime::now().duration_since(modified).unwrap_or_default() > cutoff {
@@ -3348,7 +3347,7 @@ pub fn run() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![list_claude_projects, get_sessions, get_all_recent_sessions, get_session_messages, read_image_base64, save_dropped_file, read_text_file, reveal_in_explorer, list_dir, search::find_files, search::find_text, search::view_file, search::resolve_paths, hunks::git_apply_hunk, history::search_history, commit::git_commit, commit::git_push, commit::write_commit_message, notify::notify, notify::clear_notification, sketch::list_sketches, sketch::new_sketch, sketch::load_sketch, sketch::save_sketch, sketch::rename_sketch, sketch::delete_sketch, open_url, get_username, get_home_dir, get_project_skills, get_project_memories, get_git_status, get_git_log, git_diff, get_git_root, git_stage, git_unstage, git_discard, list_git_branches, git_checkout, list_project_session_ids, detect_session_branch, probe_statusline_setup, get_global_rate_limits, detect_agent_binary, list_codex_projects, list_cursor_projects, list_opencode_projects, list_antigravity_projects, get_codex_context, get_cursor_context, get_opencode_context, get_antigravity_context, get_claude_cost_summary, get_codex_usage, spawn_terminal, write_terminal, resize_terminal, close_terminal, get_live_agents])
+        .invoke_handler(tauri::generate_handler![list_claude_projects, get_sessions, get_all_recent_sessions, get_session_messages, read_image_base64, save_dropped_file, read_text_file, reveal_in_explorer, list_dir, search::find_files, search::find_text, search::view_file, search::resolve_paths, hunks::git_apply_hunk, history::search_history, commit::git_commit, commit::git_push, commit::write_commit_message, notify::notify, notify::clear_notification, sketch::list_sketches, sketch::new_sketch, sketch::load_sketch, sketch::save_sketch, sketch::rename_sketch, sketch::delete_sketch, sketch::sketch_drawing_stem, sketch::read_sketch_drawing, sketch::accept_sketch_drawing, sketch::draw_on_sketch, open_url, get_username, get_home_dir, get_project_skills, get_project_memories, get_git_status, get_git_log, git_diff, get_git_root, git_stage, git_unstage, git_discard, list_git_branches, git_checkout, list_project_session_ids, detect_session_branch, probe_statusline_setup, get_global_rate_limits, detect_agent_binary, list_codex_projects, list_cursor_projects, list_opencode_projects, list_antigravity_projects, get_codex_context, get_cursor_context, get_opencode_context, get_antigravity_context, get_claude_cost_summary, get_codex_usage, spawn_terminal, write_terminal, resize_terminal, close_terminal, get_live_agents])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

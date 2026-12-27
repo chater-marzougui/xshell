@@ -92,6 +92,53 @@ pub fn delete(base: &Path, path: &str) -> Result<(), String> {
     Ok(())
 }
 
+// ── Drawings by an agent ──
+// An agent draws on a sketch by writing a file in a temporary folder: every agent can write
+// files, and sandboxes usually allow that folder.
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Drawing { pub kind: String, pub version: String, pub content: String }
+
+// Path without extension; agents add .mmd (Mermaid) or .json (shapes).
+pub fn drawing_stem(dir: &Path, sketch: &str) -> PathBuf {
+    let hash = format!("{:x}", md5::compute(sketch));
+    dir.join(&hash[..12])
+}
+
+// The newest drawing for a sketch, unless it was accepted already.
+pub fn read_drawing(dir: &Path, sketch: &str) -> Option<Drawing> {
+    let stem = drawing_stem(dir, sketch);
+    let modified = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let (_, kind) = ["mmd", "json"].iter().filter_map(|k| Some((modified(&stem.with_extension(k))?, k))).max()?;
+    let path = stem.with_extension(kind);
+    let version = version(&path)?;
+    if std::fs::read_to_string(stem.with_extension("seen")).map_or(false, |seen| seen == version) { return None; }
+    Some(Drawing { kind: kind.to_string(), version, content: std::fs::read_to_string(&path).ok()? })
+}
+
+pub fn accept_drawing(dir: &Path, sketch: &str, version: &str) {
+    let _ = std::fs::write(drawing_stem(dir, sketch).with_extension("seen"), version);
+}
+
+pub fn drawing_dir() -> PathBuf { std::env::temp_dir().join("xshell-draw") }
+
+#[tauri::command]
+pub async fn sketch_drawing_stem(path: String) -> Result<String, String> {
+    std::fs::create_dir_all(drawing_dir()).map_err(|e| e.to_string())?;
+    Ok(drawing_stem(&drawing_dir(), &path).to_string_lossy().into_owned())
+}
+#[tauri::command]
+pub async fn read_sketch_drawing(path: String) -> Option<Drawing> { read_drawing(&drawing_dir(), &path) }
+#[tauri::command]
+pub async fn accept_sketch_drawing(path: String, version: String) { accept_drawing(&drawing_dir(), &path, &version) }
+// Puts a diagram file on a sketch the way an agent would.
+#[tauri::command]
+pub async fn draw_on_sketch(path: String, kind: String, content: String) -> Result<(), String> {
+    std::fs::create_dir_all(drawing_dir()).map_err(|e| e.to_string())?;
+    let kind = if kind == "mmd" { "mmd" } else { "json" };
+    std::fs::write(drawing_stem(&drawing_dir(), &path).with_extension(kind), content).map_err(|e| e.to_string())
+}
+
 fn base(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     use tauri::Manager;
     Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("sketches"))
@@ -193,5 +240,21 @@ mod tests {
             assert!(rename(b.path(), &p, "y").is_err(), "{p}");
         }
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "keep");
+    }
+
+    #[test]
+    fn an_agents_drawing_is_delivered_once_per_version() {
+        let d = base();
+        let stem = drawing_stem(d.path(), "/s/a.excalidraw");
+        assert_eq!(read_drawing(d.path(), "/s/a.excalidraw"), None);
+        std::fs::write(stem.with_extension("mmd"), "graph TD").unwrap();
+        let first = read_drawing(d.path(), "/s/a.excalidraw").unwrap();
+        assert_eq!((first.kind.as_str(), first.content.as_str()), ("mmd", "graph TD"));
+        assert_eq!(read_drawing(d.path(), "/s/b.excalidraw"), None, "another sketch");
+        accept_drawing(d.path(), "/s/a.excalidraw", &first.version);
+        assert_eq!(read_drawing(d.path(), "/s/a.excalidraw"), None);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(stem.with_extension("json"), "[]").unwrap();
+        assert_eq!(read_drawing(d.path(), "/s/a.excalidraw").unwrap().kind, "json", "the newest file counts");
     }
 }

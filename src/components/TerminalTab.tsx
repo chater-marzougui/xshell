@@ -272,6 +272,12 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
     const open = [...openFilesRef.current.files].reverse().find(f => f.sketch)?.path;
     showSketch(open ?? await invoke<string>("new_sketch", { root: tab.projectPath }));
   }, [tab.projectPath, showSketch]);
+  const sketchDrawing = useCallback(async (kind: string, content: string) => {
+    const path = await invoke<string>("new_sketch", { root: tab.projectPath });
+    await invoke("draw_on_sketch", { path, kind, content });
+    showSketch(path);
+  }, [tab.projectPath, showSketch]);
+  const askAgent = useCallback((text: string) => { terminalRef.current?.paste(text); terminalRef.current?.focus(); }, []);
   const sketchImage = useCallback((path: string) => {
     if (tab.projectPath) sketchOnImage(tab.projectPath, path).then(showSketch).catch(e => console.error("sketch on image", e));
   }, [tab.projectPath, showSketch]);
@@ -1126,7 +1132,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
           <>
             <div className="terminal-splitter" onPointerDown={onViewerSplitterDown} />
             <div className="file-viewer" style={viewerWidth === null ? undefined : { flex: `0 1 ${viewerWidth}px` }}>
-              <FileViewer state={openFiles} onChange={setOpenFiles} rootPath={tab.projectPath} repoRoot={repoRoot} visible={isActive} onGitChanged={fetchGitStatus} onAddToPrompt={addToPrompt} onAddFiles={addFilesToPrompt} onSketchImage={sketchImage} theme={theme} />
+              <FileViewer state={openFiles} onChange={setOpenFiles} rootPath={tab.projectPath} repoRoot={repoRoot} visible={isActive} onGitChanged={fetchGitStatus} onAddToPrompt={addToPrompt} onAddFiles={addFilesToPrompt} onSketchImage={sketchImage} onSketchDrawing={sketchDrawing} onAsk={isClaudeSession ? askAgent : undefined} theme={theme} />
             </div>
           </>
         )}

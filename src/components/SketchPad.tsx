@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { CaptureUpdateAction, Excalidraw, exportToBlob, getSceneVersion, MainMenu, restore, serializeAsJSON } from "@excalidraw/excalidraw";
+import { CaptureUpdateAction, convertToExcalidrawElements, Excalidraw, exportToBlob, getSceneVersion, MainMenu, restore, serializeAsJSON } from "@excalidraw/excalidraw";
 import type { AppState, BinaryFileData, BinaryFiles, ExcalidrawImperativeAPI, ExcalidrawInitialDataState } from "@excalidraw/excalidraw/types";
 import type { ExcalidrawElement, NonDeletedExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import "@excalidraw/excalidraw/index.css";
-import { ChevronDown, MessageSquarePlus, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, MessageSquarePlus, Plus, Sparkles, Trash2 } from "lucide-react";
+import { askToDraw, isAgentDrawing, parseDrawing, placeDrawing, type Drawing } from "../lib/drawing";
 import { blobToBase64 } from "../lib/blob";
 import { DROP_PATHS_EVENT } from "../lib/pathDrag";
 import { exportSize, imageFileName, isImagePath, shapesToSend, sketchName } from "../lib/sketch";
@@ -15,10 +16,14 @@ import { loadPicture } from "../lib/sketchPicture";
 
 const SAVE_DELAY_MS = 500;
 const REFRESH_MS = 2000;
+const DRAWING_POLL_MS = 1000;
+// Zoom out until everything shows, clear of the toolbars that float over the canvas.
+const FIT = { fitToContent: true, canvasOffsets: { top: 90, bottom: 80, left: 20, right: 60 } } as const;
 // The default stroke turns light on the dark theme and vanishes on a white screenshot.
 const DEFAULT_STROKE = "#1e1e1e", STROKE_ON_PICTURE = "#e03131";
 
 interface Loaded { version: string; content: string }
+interface DrawingFile { kind: string; version: string; content: string }
 interface SketchInfo { name: string; path: string }
 
 interface Props {
@@ -27,6 +32,8 @@ interface Props {
   visible: boolean;
   theme: "dark" | "light";
   onAddFiles: (paths: string[]) => void;
+  // Puts text at the prompt. Undefined when the terminal has no agent to ask.
+  onAsk?: (text: string) => void;
   onOpen: (path: string) => void;
   onRenamed: (to: string) => void;
   onDeleted: () => void;
@@ -35,7 +42,22 @@ interface Props {
 const signature = (elements: readonly ExcalidrawElement[], background: string, files: BinaryFiles) =>
   `${getSceneVersion(elements)}:${elements.length}:${background}:${Object.keys(files).length}`;
 
-export default function SketchPad({ path, root, visible, theme, onAddFiles, onOpen, onRenamed, onDeleted }: Props) {
+// Boxes are measured at this size and labels drawn at 4/5 of it: the handwriting font is wider.
+const MERMAID = { themeVariables: { fontSize: "25px" } };
+
+async function drawingScene(drawing: Drawing): Promise<{ elements: readonly ExcalidrawElement[]; files: BinaryFiles }> {
+  if ("scene" in drawing) return restore(drawing.scene as Parameters<typeof restore>[0], null, null);
+  let skeletons: unknown = "skeletons" in drawing && drawing.skeletons, files: BinaryFiles = {};
+  if ("mermaid" in drawing) {
+    const { parseMermaidToExcalidraw } = await import("@excalidraw/mermaid-to-excalidraw");
+    const result = await parseMermaidToExcalidraw(drawing.mermaid, MERMAID);
+    skeletons = result.elements;
+    files = (result.files ?? {}) as BinaryFiles;
+  }
+  return { elements: convertToExcalidrawElements(skeletons as Parameters<typeof convertToExcalidrawElements>[0], { regenerateIds: true }), files };
+}
+
+export default function SketchPad({ path, root, visible, theme, onAddFiles, onAsk, onOpen, onRenamed, onDeleted }: Props) {
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
   const [initial, setInitial] = useState<ExcalidrawInitialDataState | null>(null);
   const [unreadable, setUnreadable] = useState(false);
@@ -87,7 +109,7 @@ export default function SketchPad({ path, root, visible, theme, onAddFiles, onOp
   // Show all of a sketch when it opens.
   useEffect(() => {
     if (!api) return;
-    const frame = requestAnimationFrame(() => { if (api.getSceneElements().length) api.scrollToContent(undefined, { fitToContent: true }); });
+    const frame = requestAnimationFrame(() => { if (api.getSceneElements().length) api.scrollToContent(undefined, FIT); });
     return () => cancelAnimationFrame(frame);
   }, [api]);
 
@@ -104,12 +126,45 @@ export default function SketchPad({ path, root, visible, theme, onAddFiles, onOp
       saved.current = null;
       api.addFiles(Object.values(scene.files));
       api.updateScene({ elements: scene.elements, appState: { viewBackgroundColor: scene.appState.viewBackgroundColor }, captureUpdate: CaptureUpdateAction.NEVER });
-      if (wasEmpty) api.scrollToContent(undefined, { fitToContent: true });
+      if (wasEmpty) api.scrollToContent(undefined, FIT);
     };
     refresh();
     const id = window.setInterval(refresh, REFRESH_MS);
     return () => window.clearInterval(id);
   }, [visible, api, path]);
+
+  // Drawings the agent made for this sketch, also while another file is in front.
+  const onOpenRef = useRef(onOpen);
+  onOpenRef.current = onOpen;
+  useEffect(() => {
+    if (!api) return;
+    let busy = false, failed = "";
+    const check = async () => {
+      if (busy) return;
+      busy = true;
+      const file = await invoke<DrawingFile | null>("read_sketch_drawing", { path }).catch(() => null);
+      if (file && file.version !== failed) {
+        try {
+          const scene = await drawingScene(parseDrawing(file.kind, file.content));
+          const current = api.getSceneElementsIncludingDeleted();
+          const drawn = placeDrawing(current, scene.elements.filter(e => !e.isDeleted));
+          api.addFiles(Object.values(scene.files));
+          api.updateScene({ elements: [...current.map(e => (isAgentDrawing(e) && !e.isDeleted ? { ...e, isDeleted: true } : e)), ...drawn], captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+          await invoke("accept_sketch_drawing", { path, version: file.version });
+          setProblem(null);
+          onOpenRef.current(path);
+          requestAnimationFrame(() => api.scrollToContent(drawn, FIT));
+        } catch (e) {
+          // Perhaps still being written: the next version is tried again.
+          failed = file.version;
+          setProblem(`The agent's drawing can't be shown: ${e instanceof Error ? e.message : e}`);
+        }
+      }
+      busy = false;
+    };
+    const id = window.setInterval(check, DRAWING_POLL_MS);
+    return () => window.clearInterval(id);
+  }, [api, path]);
 
   const onChange = useCallback((elements: readonly ExcalidrawElement[], state: AppState, files: BinaryFiles) => {
     const shown = elements.filter(e => !e.isDeleted);
@@ -143,7 +198,7 @@ export default function SketchPad({ path, root, visible, theme, onAddFiles, onOp
         api.addFiles(pictures.map(p => p.file as BinaryFileData));
         const added = restore({ elements: pictures.map(p => p.element) as unknown as ExcalidrawElement[] }, null, null).elements;
         api.updateScene({ elements: [...api.getSceneElementsIncludingDeleted(), ...added], captureUpdate: CaptureUpdateAction.IMMEDIATELY });
-        api.scrollToContent(added, { fitToContent: true });
+        api.scrollToContent(added, FIT);
       } catch { setProblem("This image can't be opened."); }
     };
     pad.addEventListener(DROP_PATHS_EVENT, onDrop);
@@ -167,6 +222,8 @@ export default function SketchPad({ path, root, visible, theme, onAddFiles, onOp
       setProblem(null);
     } catch (e) { setProblem(`The sketch could not be added: ${e}`); }
   };
+
+  const ask = async () => onAsk?.(askToDraw(await invoke<string>("sketch_drawing_stem", { path })));
 
   const rename = async () => {
     if (name.trim() === sketchName(path)) { setName(sketchName(path)); return; }
@@ -202,6 +259,7 @@ export default function SketchPad({ path, root, visible, theme, onAddFiles, onOp
         <button onClick={newSketch} title="New sketch"><Plus size={13} /></button>
         <button onClick={remove} onBlur={() => setConfirmDelete(false)} title="Delete this sketch"><Trash2 size={13} />{confirmDelete && <span>Delete?</span>}</button>
         <span className="sketch-bar-space" />
+        {onAsk && <button className="diff-action" onClick={ask} title="Let the agent draw here: finish the sentence at the prompt"><Sparkles size={13} />Ask to draw</button>}
         {/* Separate, because a shape stays selected after drawing it. */}
         {hasSelection && <button className="diff-action" onClick={() => addToPrompt(true)} title="Add only the selected shapes to the prompt">Selection only</button>}
         <button className="diff-action" disabled={empty} onClick={() => addToPrompt()} title="Add as an image to the prompt (Ctrl+L)">

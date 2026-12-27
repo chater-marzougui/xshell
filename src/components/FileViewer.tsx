@@ -178,6 +178,8 @@ interface Props {
   // Puts files at the prompt the way a drop does: agents attach images.
   onAddFiles: (paths: string[]) => void;
   onSketchImage: (path: string) => void;
+  onSketchDrawing: (kind: string, content: string) => void;
+  onAsk?: (text: string) => void;
   theme: "dark" | "light";
   state: OpenFiles;
   onChange: (update: (prev: OpenFiles) => OpenFiles) => void;
@@ -185,7 +187,7 @@ interface Props {
   visible: boolean;
 }
 
-export function FileViewer({ state, onChange, rootPath, repoRoot, visible, theme, onGitChanged, onAddToPrompt, onAddFiles, onSketchImage }: Props) {
+export function FileViewer({ state, onChange, rootPath, repoRoot, visible, theme, onGitChanged, onAddToPrompt, onAddFiles, onSketchImage, onSketchDrawing, onAsk }: Props) {
   const active = state.files.find(f => fileKey(f) === state.active) ?? state.files[0];
   const inRepo = (path: string) => `${repoRoot}/${path}`.replace(/\//g, repoRoot.includes("\\") ? "\\" : "/");
   return (
@@ -207,7 +209,7 @@ export function FileViewer({ state, onChange, rootPath, repoRoot, visible, theme
       {state.files.filter(f => f.sketch).map(f => (
         <div className="file-body" key={f.path} style={f === active ? undefined : { display: "none" }}>
           <Suspense fallback={<div className="file-notice">Opening the sketch…</div>}>
-            <SketchPad path={f.path} root={rootPath} visible={visible && f === active} theme={theme} onAddFiles={onAddFiles}
+            <SketchPad path={f.path} root={rootPath} visible={visible && f === active} theme={theme} onAddFiles={onAddFiles} onAsk={onAsk}
               onOpen={path => onChange(s => openFile(s, path, { keep: true, sketch: true }))}
               onRenamed={to => onChange(s => renameFile(s, f.path, to))}
               onDeleted={() => onChange(s => closeFile(s, f.path))} />
@@ -222,12 +224,12 @@ export function FileViewer({ state, onChange, rootPath, repoRoot, visible, theme
               onAddToPrompt={lines => onAddToPrompt(inRepo(active.path), lines)} />
           </div>
         )
-        : <FileBody key={active.path} path={active.path} rootPath={rootPath} target={state.target} visible={visible} onAddToPrompt={lines => onAddToPrompt(active.path, lines)} onSketchImage={onSketchImage} />}
+        : <FileBody key={active.path} path={active.path} rootPath={rootPath} target={state.target} visible={visible} onAddToPrompt={lines => onAddToPrompt(active.path, lines)} onSketchImage={onSketchImage} onSketchDrawing={onSketchDrawing} />}
     </>
   );
 }
 
-function FileBody({ path, rootPath, target, visible, onAddToPrompt, onSketchImage }: { onSketchImage: (path: string) => void; path: string; rootPath: string; target?: OpenFiles["target"]; visible: boolean; onAddToPrompt: (lines: LineSpan | null) => void }) {
+function FileBody({ path, rootPath, target, visible, onAddToPrompt, onSketchImage, onSketchDrawing }: { onSketchImage: (path: string) => void; onSketchDrawing: (kind: string, content: string) => void; path: string; rootPath: string; target?: OpenFiles["target"]; visible: boolean; onAddToPrompt: (lines: LineSpan | null) => void }) {
   const { view, error } = useFileView(path, visible);
   const isMarkdown = /\.(md|markdown)$/i.test(path);
   const [rendered, setRendered] = useState(isMarkdown && !target);
@@ -257,6 +259,7 @@ function FileBody({ path, rootPath, target, visible, onAddToPrompt, onSketchImag
           <MessageSquarePlus size={13} />{selection && <span>{selection.end > selection.start ? `Lines ${selection.start}–${selection.end}` : `Line ${selection.start}`}</span>}
         </button>
         {view?.kind === "image" && isImagePath(path) && <button onClick={() => onSketchImage(path)} title="Sketch on this image"><PencilRuler size={13} /></button>}
+        {view?.kind === "text" && /\.(mmd|mermaid|excalidraw)$/i.test(path) && <button onClick={() => onSketchDrawing(/excalidraw$/i.test(path) ? "json" : "mmd", view.text)} title="Open a copy on the canvas"><PencilRuler size={13} /></button>}
         {isMarkdown && canFind && (
           <button onClick={() => { setFindOpen(false); setRendered(r => !r); }} title={rendered ? "Show source" : "Show formatted"}>{rendered ? <Code size={13} /> : <BookOpen size={13} />}</button>
         )}
