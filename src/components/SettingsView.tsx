@@ -1,3 +1,4 @@
+import type { LeftoverMode } from "../lib/leftovers";
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Paintbrush, Terminal as TerminalIcon, Settings as SettingsIcon, RotateCcw, Sparkles, Info, ExternalLink, RefreshCw, CheckCircle2, ChevronRight, Download, AlertTriangle, Loader2, Bot } from "lucide-react";
@@ -31,6 +32,8 @@ interface SettingsViewProps {
   defaultTerminalFontSize: number;
   onSetDefaultTerminalFontSize: (size: number) => void;
   notifications: boolean;
+  leftoverMode: LeftoverMode;
+  onSetLeftoverMode: (mode: LeftoverMode) => void;
   onSetNotifications: (enabled: boolean) => void;
   alwaysOnTop: boolean;
   onSetAlwaysOnTop: (value: boolean) => void;
@@ -169,7 +172,7 @@ function Section({ title, description, children }: { title: string; description?
   );
 }
 
-export function SettingsView({ theme, onSetTheme, defaultAgent, onSetDefaultAgent, gitLazyPolling, onSetGitLazyPolling, gitChangesTree, onSetGitChangesTree, fileExplorerOnStart, onSetFileExplorerOnStart, contextTreeEnabled, onSetContextTreeEnabled, terminalBgColor, onSetTerminalBgColor, defaultTerminalFontSize, onSetDefaultTerminalFontSize, notifications, onSetNotifications, alwaysOnTop, onSetAlwaysOnTop, defaultShell, onSetDefaultShell, fullscreenRendering, onSetFullscreenRendering, forceSyncOutput, onSetForceSyncOutput, webglRendering, onSetWebglRendering, terminalFontWeight, onSetTerminalFontWeight, eagerInitTabs, onSetEagerInitTabs, showRateLimitInSidebar, onSetShowRateLimitInSidebar, showSessionRowMetrics, onSetShowSessionRowMetrics, showSessionRowMetricsCodex, onSetShowSessionRowMetricsCodex, showSessionRowMetricsOpencode, onSetShowSessionRowMetricsOpencode, showRateLimitInSidebarCodex, onSetShowRateLimitInSidebarCodex, showTerminalHeaderStats, onSetShowTerminalHeaderStats, showProjectStatsChart, onSetShowProjectStatsChart, updateInfo }: SettingsViewProps) {
+export function SettingsView({ theme, onSetTheme, defaultAgent, onSetDefaultAgent, gitLazyPolling, onSetGitLazyPolling, gitChangesTree, onSetGitChangesTree, fileExplorerOnStart, onSetFileExplorerOnStart, contextTreeEnabled, onSetContextTreeEnabled, terminalBgColor, onSetTerminalBgColor, defaultTerminalFontSize, onSetDefaultTerminalFontSize, notifications, leftoverMode, onSetLeftoverMode, onSetNotifications, alwaysOnTop, onSetAlwaysOnTop, defaultShell, onSetDefaultShell, fullscreenRendering, onSetFullscreenRendering, forceSyncOutput, onSetForceSyncOutput, webglRendering, onSetWebglRendering, terminalFontWeight, onSetTerminalFontWeight, eagerInitTabs, onSetEagerInitTabs, showRateLimitInSidebar, onSetShowRateLimitInSidebar, showSessionRowMetrics, onSetShowSessionRowMetrics, showSessionRowMetricsCodex, onSetShowSessionRowMetricsCodex, showSessionRowMetricsOpencode, onSetShowSessionRowMetricsOpencode, showRateLimitInSidebarCodex, onSetShowRateLimitInSidebarCodex, showTerminalHeaderStats, onSetShowTerminalHeaderStats, showProjectStatsChart, onSetShowProjectStatsChart, updateInfo }: SettingsViewProps) {
   const [active, setActive] = useState<Category>("appearance");
   const [wizardOpen, setWizardOpen] = useState(false);
   // Has the user run the wizard? Drives the disabled-state of the rate-limit + session-row
@@ -440,6 +443,15 @@ export function SettingsView({ theme, onSetTheme, defaultAgent, onSetDefaultAgen
               <Section title="Notifications" description="When you are in another tab or app.">
                 <SettingRow title="Tell me when an agent needs me" description="Shows a Windows notification when an agent finishes or asks something. Click it to open the tab.">
                   <Toggle checked={notifications} onChange={onSetNotifications} />
+                </SettingRow>
+              </Section>
+              <Section title="Closing tabs" description="Dev servers and other programs a tab leaves running when you close it.">
+                <SettingRow title="Programs left running" description="Programs with their own window, such as an editor you opened from the tab, are never stopped. Ones that keep running are listed in the tab bar.">
+                  <select className="settings-select" value={leftoverMode} onChange={(e) => onSetLeftoverMode(e.target.value as LeftoverMode)}>
+                    <option value="ask">Ask</option>
+                    <option value="stop">Always stop</option>
+                    <option value="keep">Keep running</option>
+                  </select>
                 </SettingRow>
               </Section>
             </>
