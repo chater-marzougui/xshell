@@ -14,14 +14,21 @@ import { QuickActionsDialog } from "./QuickActionsDialog";
 import { ClaudeChatIcon } from "./ClaudeChatIcon";
 import { useProjectImage } from "../hooks/useProjectImage";
 import { groupStatus, type TabStatus } from "../lib/tabStatus";
-import { FLAME, spriteSheet } from "../lib/pixelArt";
+import { SPRITES, spriteSheet } from "../lib/pixelArt";
 
 const STATUS_LABEL: Record<TabStatus, string> = { working: "Working", waiting: "Needs your attention", done: "Finished" };
 
-const FLAME_SHEET = spriteSheet(FLAME.frames, FLAME.colors);
+const WORKING_SHEETS = Object.values(SPRITES).map(s => ({ src: spriteSheet(s), width: s.frames[0][0].length }));
+const SPRITE_PIXEL = 2;
+
+// Mounted when an agent starts working, so every run gets its own random animation.
+function WorkingSprite() {
+  const [{ src, width }] = useState(() => WORKING_SHEETS[Math.floor(Math.random() * WORKING_SHEETS.length)]);
+  return <span className="tab-sprite" style={{ width: width * SPRITE_PIXEL }}><img src={src} alt="" draggable={false} /></span>;
+}
 
 function StatusDot({ status }: { status?: TabStatus }) {
-  return status ? <span className={`tab-status tab-status-${status}`} role="status" aria-label={STATUS_LABEL[status]} title={STATUS_LABEL[status]}>{status === "working" && <img src={FLAME_SHEET} alt="" draggable={false} />}</span> : null;
+  return status ? <span className={`tab-status tab-status-${status}`} role="status" aria-label={STATUS_LABEL[status]} title={STATUS_LABEL[status]}>{status === "working" && <WorkingSprite />}</span> : null;
 }
 
 function tabInitials(name: string): string {
