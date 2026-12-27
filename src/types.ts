@@ -90,6 +90,8 @@ export interface ProjectSettings {
 }
 
 export interface SessionInfo {
+  // The user named it, as opposed to a title made from its content.
+  renamed: boolean;
   id: string;
   title: string;
   timestamp: string;
@@ -280,6 +282,8 @@ export interface ProjectMemories {
 }
 
 export interface Tab {
+  // `title` was given by the user (/rename).
+  renamed?: boolean;
   id: string;
   type: 'home' | 'terminal';
   title: string;

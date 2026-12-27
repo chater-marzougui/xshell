@@ -73,6 +73,8 @@ pub struct SessionInfo {
     // or "codex" (rollout under ~/.codex/sessions). Drives the row icon, model formatting,
     // and which resume command a terminal tab spawns.
     pub agent: String,
+    // The user named it, as opposed to a title made from its content.
+    pub renamed: bool,
 }
 
 // ── State ──────────────────────────────────────────────────────────────
@@ -466,6 +468,7 @@ fn parse_session(path: &std::path::Path, project_name: &str, project_path: &str)
 
     // Title precedence: user-chosen names (custom-title from /rename, agent-name from /branch)
     // beat Claude's auto-summary, which beats the first prompt, which beats the bare session id.
+    let renamed = !custom_title.is_empty();
     let display_title = if !custom_title.is_empty() { custom_title }
         else if !agent_name.is_empty() { agent_name }
         else if !ai_title.is_empty() { ai_title }
@@ -475,7 +478,7 @@ fn parse_session(path: &std::path::Path, project_name: &str, project_path: &str)
     // that haven't produced a user/assistant line yet.
     let timestamp = if last_message_ts.is_empty() { mtime_iso } else { last_message_ts };
 
-    let info = SessionInfo { id: session_id, title: display_title, timestamp, message_count, project_name: project_name.to_string(), project_path: project_path.to_string(), git_branch, claude_version, tool_use_count, duration_ms, model: model_out, context_tokens, context_limit, cost_usd, is_authoritative_stats, daily_cost, rate_limit_5h_pct, rate_limit_7d_pct, total_input_tokens, total_cache_creation_tokens, total_cache_read_tokens, total_output_tokens, daily_tokens, agent: "claude".into() };
+    let info = SessionInfo { id: session_id, title: display_title, timestamp, message_count, project_name: project_name.to_string(), project_path: project_path.to_string(), git_branch, claude_version, tool_use_count, duration_ms, model: model_out, context_tokens, context_limit, cost_usd, is_authoritative_stats, daily_cost, rate_limit_5h_pct, rate_limit_7d_pct, total_input_tokens, total_cache_creation_tokens, total_cache_read_tokens, total_output_tokens, daily_tokens, agent: "claude".into(), renamed };
     if let Ok(mut cache) = session_cache().lock() {
         cache.insert(path.to_path_buf(), SessionCacheEntry { jsonl_mtime: modified, stats_mtime, project_path: project_path.to_string(), info: info.clone() });
     }
@@ -621,6 +624,7 @@ fn parse_codex_session(path: &std::path::Path, names: &HashMap<String, String>) 
     let timestamp = if last_ts.is_empty() { fs::metadata(path).ok().and_then(|m| m.modified().ok()).map(system_time_to_iso).unwrap_or_default() } else { last_ts };
     let project_name = std::path::Path::new(&cwd).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| cwd.clone());
     // Title precedence mirrors the Claude side: user rename > first prompt > bare id.
+    let renamed = names.contains_key(&session_id);
     let title = if let Some(name) = names.get(&session_id) { name.clone() }
         else if !first_user_message.is_empty() { first_user_message }
         else { format!("Session {}", &session_id[..8.min(session_id.len())]) };
@@ -633,7 +637,7 @@ fn parse_codex_session(path: &std::path::Path, names: &HashMap<String, String>) 
         daily_cost: Default::default(), rate_limit_5h_pct: None, rate_limit_7d_pct: None,
         total_input_tokens: last_totals.0.saturating_sub(last_totals.1), total_cache_creation_tokens: 0, total_cache_read_tokens: last_totals.1, total_output_tokens: last_totals.2,
         daily_tokens,
-        agent: "codex".into(),
+        agent: "codex".into(), renamed,
     })
 }
 
@@ -2782,7 +2786,7 @@ fn parse_cursor_session(chat_dir: &std::path::Path, ws_map: &HashMap<String, Str
         daily_cost: Default::default(), rate_limit_5h_pct: None, rate_limit_7d_pct: None,
         total_input_tokens: 0, total_cache_creation_tokens: 0, total_cache_read_tokens: 0, total_output_tokens: 0,
         daily_tokens: Default::default(),
-        agent: "cursor".into(),
+        agent: "cursor".into(), renamed: false,
     })
 }
 
@@ -2932,7 +2936,7 @@ fn parse_opencode_sessions() -> Vec<SessionInfo> {
             daily_cost: Default::default(), rate_limit_5h_pct: None, rate_limit_7d_pct: None,
             total_input_tokens: tok_in.max(0) as u64, total_cache_creation_tokens: tok_cwrite.max(0) as u64, total_cache_read_tokens: tok_cread.max(0) as u64, total_output_tokens: (tok_out + tok_reason).max(0) as u64,
             daily_tokens: u.daily,
-            agent: "opencode".into(),
+            agent: "opencode".into(), renamed: false,
         });
     }
     out
@@ -3207,7 +3211,7 @@ fn parse_antigravity_conversation(path: &std::path::Path, names: &HashMap<String
         daily_cost: Default::default(), rate_limit_5h_pct: None, rate_limit_7d_pct: None,
         total_input_tokens: 0, total_cache_creation_tokens: 0, total_cache_read_tokens: 0, total_output_tokens: 0,
         daily_tokens: Default::default(),
-        agent: "antigravity".into(),
+        agent: "antigravity".into(), renamed: false,
     })
 }
 
@@ -3641,5 +3645,17 @@ mod tests {
         let s = parse_codex_session(&p, &HashMap::new()).unwrap();
         assert_eq!((s.message_count, s.title.as_str()), (2, "first"));
         assert_eq!(parse_codex_session(&p, &HashMap::from([("abcdef123".to_string(), "Named".to_string())])).unwrap().title, "Named");
+    }
+
+    #[test]
+    fn only_a_name_given_by_the_user_counts_as_renamed() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("t.jsonl");
+        fs::write(&p, asked("hello") + "{\"type\":\"ai-title\",\"aiTitle\":\"Greeting\"}\n").unwrap();
+        let s = parse_session(&p, "p", "/p").unwrap();
+        assert_eq!((s.title.as_str(), s.renamed), ("Greeting", false));
+        append(&p, "{\"type\":\"custom-title\",\"customTitle\":\"Mine\"}\n");
+        let s = parse_session(&p, "p", "/p").unwrap();
+        assert_eq!((s.title.as_str(), s.renamed), ("Mine", true));
     }
 }

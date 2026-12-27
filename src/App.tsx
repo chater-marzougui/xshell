@@ -414,7 +414,7 @@ export default function App() {
               // Linked tab: keep its title in sync — picks up `/rename`, ai-title, first-prompt alike.
               if (!tab.sessionId) return tab;
               const match = sessions.find(s => s.id === tab.sessionId);
-              if (match && match.title !== tab.title) { changed = true; return { ...tab, title: match.title }; }
+              if (match && match.title !== tab.title) { changed = true; return { ...tab, title: match.title, renamed: match.renamed }; }
               return tab;
             });
             return changed ? next : prev;

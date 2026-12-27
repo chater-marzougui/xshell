@@ -929,8 +929,8 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
       branchNoticeTimerRef.current = window.setTimeout(() => setBranchNotice(null), 6000);
       return;
     }
-    // The first automatic title of a new chat is no news.
-    if (!tab.sessionId || prevTitle === "New Chat") return;
+    // Titles the agent makes up itself are no news.
+    if (!tab.sessionId || !tab.renamed) return;
     if (renameNoticeTimerRef.current) window.clearTimeout(renameNoticeTimerRef.current);
     setRenameNotice({ oldTitle: prevTitle, newTitle: tab.title });
     renameNoticeTimerRef.current = window.setTimeout(() => setRenameNotice(null), 6000);
