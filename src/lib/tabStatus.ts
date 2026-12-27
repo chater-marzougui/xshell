@@ -1,3 +1,4 @@
+import { AGENTS } from "../agents";
 import type { Tab } from "../types";
 
 export type TabStatus = "working" | "waiting" | "done";
@@ -46,7 +47,7 @@ export function groupStatus(statuses: (TabStatus | undefined)[]): TabStatus | un
   return (["waiting", "done", "working"] as const).find(s => statuses.includes(s));
 }
 
-export function updateStatuses(prev: Record<string, TabStatus>, tabIds: string[], live: Record<string, LiveAgent>, isVisible: (id: string) => boolean): Record<string, TabStatus> {
+export function updateStatuses(prev: Record<string, TabStatus>, tabIds: string[], live: Record<string, Pick<LiveAgent, "status">>, isVisible: (id: string) => boolean): Record<string, TabStatus> {
   const next: Record<string, TabStatus> = {};
   for (const id of tabIds) {
     const status = nextStatus(prev[id], live[id]?.status, isVisible(id));
@@ -60,4 +61,9 @@ export function updateStatuses(prev: Record<string, TabStatus>, tabIds: string[]
 // Tabs that newly need the user, i.e. worth flashing the taskbar for.
 export function newAlerts(prev: Record<string, TabStatus>, next: Record<string, TabStatus>): string[] {
   return Object.keys(next).filter(id => next[id] !== "working" && next[id] !== prev[id]);
+}
+
+export function alertText(tab: Tab, status: TabStatus): { title: string; body: string } {
+  const who = tab.shellMode === "raw" ? "The terminal" : AGENTS[tab.agent || "claude"].label;
+  return { title: tab.title, body: `${who} ${status === "done" ? "finished" : "needs you"}${tab.projectName ? ` in ${tab.projectName}` : ""}` };
 }

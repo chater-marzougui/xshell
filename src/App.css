@@ -1887,3 +1887,18 @@ input, textarea, [contenteditable="true"], .xterm, .xterm *, .selectable { user-
 .sketch-list-empty { padding: 6px 8px; color: var(--text-muted); font-size: 12px; }
 /* Shape libraries come from a website that hands them back to a browser tab. */
 .sketch-pad .sidebar-trigger__label-element:has(input[aria-keyshortcuts="0"], input[title*="ibrary"]) { display: none; }
+
+/* Commit and push (git panel) */
+.commit-box { flex-shrink: 0; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--border-subtle); }
+.commit-message { position: relative; }
+.commit-message textarea { display: block; width: 100%; box-sizing: border-box; padding: 6px 28px 6px 8px; border: 1px solid var(--border-default); border-radius: var(--radius-sm); background: var(--bg-deep); color: var(--text-primary); font-family: var(--font-mono); font-size: 11px; line-height: 1.45; resize: vertical; }
+.commit-message textarea:focus { border-color: var(--accent-terracotta); outline: none; }
+.commit-write { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 22px; height: 22px; border: none; border-radius: var(--radius-sm); background: transparent; color: var(--accent-coral); cursor: pointer; }
+.commit-write:hover:not(:disabled) { background: var(--bg-hover); }
+.commit-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.commit-actions .btn { flex: 1 1 auto; justify-content: center; }
+.commit-error { max-height: 140px; margin: 0; overflow: auto; color: var(--accent-coral); font-family: var(--font-mono); font-size: 10.5px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Find in the terminal output */
+.terminal-find { position: absolute; top: 8px; right: 18px; z-index: 6; max-width: calc(100% - 36px); border: 1px solid var(--border-default); border-radius: var(--radius-sm); background: var(--bg-surface); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3); }
+.terminal-find button.active { background: var(--bg-active); color: var(--accent-terracotta); }

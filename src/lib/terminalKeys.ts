@@ -3,16 +3,19 @@ export type KeyAction =
   | { type: "zoomReset" }
   | { type: "paste" }
   | { type: "copy" }
+  | { type: "find" }
   | { type: "send"; data: string };
 
 type KeyInput = Pick<KeyboardEvent, "type" | "key" | "ctrlKey" | "shiftKey" | "altKey" | "metaKey">;
 
 // Keys the app handles itself. null = let xterm encode the key and send it to the PTY.
-export function keyAction(ev: KeyInput, ctx: { isAgent: boolean; shellId?: string; hasSelection: boolean }): KeyAction | null {
+export function keyAction(ev: KeyInput, ctx: { isAgent: boolean; shellId?: string; hasSelection: boolean; fullScreen?: boolean }): KeyAction | null {
   if (ev.type !== "keydown") return null;
   // Terminals encode Shift+Enter as plain Enter. ESC CR (Alt+Enter) is the newline key the agent
   // CLIs share. Shells keep xterm's encoding: they have no such binding.
   if (ctx.isAgent && ev.key === "Enter" && ev.shiftKey && !ev.ctrlKey && !ev.altKey && !ev.metaKey) return { type: "send", data: "\x1b\r" };
+  // Full-screen shell programs have their own F3 (htop, mc); agents do not.
+  if (ev.key === "F3" && !ev.ctrlKey && !ev.altKey && !ev.metaKey && (ctx.isAgent || !ctx.fullScreen)) return { type: "find" };
   if (!ev.ctrlKey) return null;
   if (ev.key === "+" || ev.key === "=") return { type: "zoom", delta: 1 };
   const undoOnUnderscore = ctx.isAgent || !["powershell", "pwsh", "cmd"].includes(ctx.shellId || "");

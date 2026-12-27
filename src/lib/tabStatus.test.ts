@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Tab } from "../types";
-import { followLiveSessions, groupStatus, newAlerts, nextStatus, updateStatuses, type LiveAgent } from "./tabStatus";
+import { alertText, followLiveSessions, groupStatus, newAlerts, nextStatus, updateStatuses, type LiveAgent } from "./tabStatus";
 
 const tab = (over: Partial<Tab> = {}): Tab => ({ id: "t1", type: "terminal", title: "Old", sessionId: "s1", projectPath: "C:\\p", projectName: "p", agent: "claude", ...over });
 const live = (over: Partial<LiveAgent> = {}): Record<string, LiveAgent> => ({ t1: { session_id: "s2", status: "idle", project_path: null, name: "New", ...over } });
@@ -59,4 +59,10 @@ describe("across tabs", () => {
   test("alerts once, when a tab starts waiting or finishes", () => {
     expect(newAlerts({ a: "working", b: "waiting" }, { a: "done", b: "waiting", c: "waiting", d: "working" })).toEqual(["a", "c"]);
   });
+});
+
+test("the notification says which tab and what happened", () => {
+  expect(alertText(tab({ title: "Login bug", agent: "codex" }), "done")).toEqual({ title: "Login bug", body: "Codex finished in p" });
+  expect(alertText(tab({ title: "Login bug" }), "waiting")).toEqual({ title: "Login bug", body: "Claude Code needs you in p" });
+  expect(alertText(tab({ title: "PowerShell", shellMode: "raw", agent: undefined, projectName: undefined }), "waiting")).toEqual({ title: "PowerShell", body: "The terminal needs you" });
 });

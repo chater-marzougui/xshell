@@ -38,3 +38,11 @@ describe("unchanged shortcuts", () => {
     expect(keyAction(key("v", { ctrlKey: true }), shell)).toEqual({ type: "paste" });
   });
 });
+test("F3 finds in the terminal, except in full-screen programs of a shell (htop, mc)", () => {
+  const f3 = { type: "keydown", key: "F3", ctrlKey: false, shiftKey: false, altKey: false, metaKey: false };
+  const ctx = { isAgent: false, shellId: "bash", hasSelection: false };
+  expect(keyAction(f3, ctx)).toEqual({ type: "find" });
+  expect(keyAction(f3, { ...ctx, fullScreen: true })).toBeNull();
+  expect(keyAction(f3, { ...ctx, isAgent: true, fullScreen: true })).toEqual({ type: "find" });
+  expect(keyAction({ ...f3, ctrlKey: true }, ctx)).toBeNull();
+});

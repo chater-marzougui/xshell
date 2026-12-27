@@ -9,6 +9,8 @@ import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { GitBranch, ArrowUp, ArrowDown, RefreshCw, ChevronRight, ChevronDown, Plus, Minus, History, GitFork, Pencil, X as XIcon, Check, Search, AlertTriangle, Cloud, FolderTree, FileDiff, PencilRuler, RotateCcw } from "lucide-react";
 import { FileExplorerPanel, type ExplorerMode, type OpenPath } from "./FileExplorerPanel";
 import { FileViewer } from "./FileViewer";
+import { CommitBox } from "./CommitBox";
+import { TerminalFind } from "./TerminalFind";
 import { QuickOpen } from "./QuickOpen";
 import { fileKey as openFileKey, NO_FILES, openFile } from "../lib/openFiles";
 import type { DiffMode } from "../lib/diff";
@@ -19,6 +21,7 @@ import { createTerminal, onAttention as listenForAttention, openLinkOnModifier }
 import { keyAction } from "../lib/terminalKeys";
 import { formatPaths } from "../lib/terminalPaths";
 import { DROP_PATHS_EVENT } from "../lib/pathDrag";
+import { trackProgramStatus, type LiveState } from "../lib/programStatus";
 import { blobToBase64 } from "../lib/blob";
 import { sketchOnImage } from "../lib/sketchPicture";
 import { fileIconUrl, plainFolderIconUrl } from "../lib/fileIcons";
@@ -164,6 +167,7 @@ interface TerminalTabProps {
   onBranchSwitch: (tabId: string, newSessionId: string, newTitle: string) => void;
   // The program in this terminal rang the bell or sent a notification.
   onAttention: (tabId: string) => void;
+  onProgramStatus: (tabId: string, state: LiveState | undefined) => void;
 }
 
 // Compact USD formatter for the header strip — keeps the value tight on narrow terminals
@@ -205,7 +209,7 @@ const MIN_TERMINAL = 200; // left for the terminal while the viewer is open; mat
 // panel is dragged to its widest, so it can cover almost the whole terminal but stay grabbable.
 const PANEL_EDGE_RESERVE = 76;
 
-export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fileExplorerOnStart, terminalBgColor, defaultFontSize, defaultShellId, fullscreenRendering, forceSyncOutput, webglRendering, terminalFontWeight, eagerInit, theme, projectEncodedName, showTerminalHeaderStats, onBranchSwitch, onAttention }: TerminalTabProps) {
+export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fileExplorerOnStart, terminalBgColor, defaultFontSize, defaultShellId, fullscreenRendering, forceSyncOutput, webglRendering, terminalFontWeight, eagerInit, theme, projectEncodedName, showTerminalHeaderStats, onBranchSwitch, onAttention, onProgramStatus }: TerminalTabProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
@@ -238,6 +242,10 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
   const [textFocusSeq, setTextFocusSeq] = useState(0);
   const [includeIgnored, setIncludeIgnored] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
+  // 0 = closed; a new number focuses the open search box again.
+  const [findSeq, setFindSeq] = useState(0);
+  const openFind = useCallback(() => setFindSeq(n => n + 1), []);
+  const [commitMessage, setCommitMessage] = useState("");
   // Files shown beside the terminal.
   const [openFiles, setOpenFiles] = useState(NO_FILES);
   // null = share the space evenly with the terminal, until the user drags the splitter.
@@ -399,6 +407,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
     }, openUrl);
     term.registerLinkProvider(fileLinkProvider(term, { resolve: resolvePaths, open: (path, line) => openInViewer(path, { keep: true, line }) }));
     listenForAttention(term, () => onAttentionRef.current(tabRef.current.id));
+    trackProgramStatus(term, state => onProgramStatus(tabRef.current.id, state));
 
     const fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
@@ -480,7 +489,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
 
     term.attachCustomKeyEventHandler((ev) => {
       const isAgent = (tabRef.current.shellMode || "claude") === "claude";
-      const action = keyAction(ev, { isAgent, shellId: tabRef.current.shellId, hasSelection: term.hasSelection() });
+      const action = keyAction(ev, { isAgent, shellId: tabRef.current.shellId, hasSelection: term.hasSelection(), fullScreen: term.buffer.active.type === "alternate" });
       if (!action) return true;
       ev.preventDefault();
       switch (action.type) {
@@ -488,6 +497,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
         case "zoomReset": applyFontSize(defaultFontSizeRef.current); break;
         case "paste": pasteFromClipboard(); break;
         case "copy": navigator.clipboard.writeText(term.getSelection()).catch(() => {}); break;
+        case "find": openFind(); break;
         case "send": term.input(action.data); break;
       }
       return false;
@@ -584,7 +594,8 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
           sawFirstOutputRef.current = true;
           setIsInitializing(false);
         }
-        term.write("\r\n\x1b[90m[Session ended]\x1b[0m\r\n");
+        // OSC 133;A (a new prompt) ends any status the program left behind.
+        term.write("\x1b]133;A\x07\r\n\x1b[90m[Session ended]\x1b[0m\r\n");
       };
 
       const onDataDisposable = term.onData((data) => {
@@ -1103,6 +1114,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
           ref={containerRef}
           style={{ background: paletteFor(theme, terminalBgColor).background }}
         >
+          {findSeq > 0 && terminalRef.current && <TerminalFind terminal={terminalRef.current} focusSeq={findSeq} onClose={() => { setFindSeq(0); terminalRef.current?.focus(); }} />}
           {isInitializing && (
             <div className="terminal-loading-overlay">
               <div className="spinner" />
@@ -1158,6 +1170,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
               </div>
               {panelTab === "changes" ? (
                 <>
+                  {tab.projectPath && <CommitBox cwd={tab.projectPath} agent={tab.agent || "claude"} status={gitStatus} stagedCount={stagedFiles.length} message={commitMessage} onMessage={setCommitMessage} onDone={fetchGitStatus} />}
                   <div className="git-panel-scroll git-status-scroll">
                     {totalChanges === 0 && <div className="git-panel-empty">Working tree clean</div>}
                     {stagedFiles.length > 0 && <GitSection label="Staged" files={stagedFiles} column="staged" tree={gitChangesTree} highlightedPaths={recentlyChangedPaths} selectedPath={selectedDiff?.path ?? null} selectedColumn={selectedDiff?.mode ?? null} activePath={gitCtx?.postRename ?? null} activeColumn={gitCtx?.column ?? null} onSelect={selectDiff} onStage={handleStageFile} onUnstage={handleUnstageFile} onStageAll={handleStageAll} onUnstageAll={handleUnstageAll} onContext={openGitCtx} showTt={showTtDelayed} hideTt={hideTtNow} />}
@@ -1225,6 +1238,15 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
               aria-label="Open a sketch"
             >
               <PencilRuler size={15} />
+            </button>
+            <button
+              className={`terminal-activity-btn ${findSeq > 0 ? "active" : ""}`}
+              onClick={() => { openFind(); hideTt(); }}
+              onMouseEnter={(e) => showTt("Find in terminal (F3)", e.currentTarget)}
+              onMouseLeave={hideTt}
+              aria-label="Find in terminal"
+            >
+              <Search size={15} />
             </button>
           </div>
         )}

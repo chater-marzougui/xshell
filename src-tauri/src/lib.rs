@@ -10,9 +10,11 @@ use std::time::{Duration, SystemTime};
 use tauri::ipc::{Channel, Response};
 use tauri::State;
 
+mod commit;
 mod history;
 mod hunks;
 mod live;
+mod notify;
 mod search;
 mod sketch;
 
@@ -1876,7 +1878,7 @@ const MAX_PENDING: usize = 4 * 1024 * 1024;
 const OVERFLOW_NOTICE: &[u8] = b"\x1bc\x1b[2m[xshell: dropped output due to backpressure]\x1b[0m\r\n";
 
 #[tauri::command]
-fn spawn_terminal(state: State<'_, AppState>, id: String, session_id: Option<String>, cwd: String, cols: u16, rows: u16, shell_mode: Option<String>, shell_command: Option<String>, shell_id: Option<String>, agent: Option<String>, fullscreen_rendering: Option<bool>, force_sync_output: Option<bool>, on_data: Channel<Response>, on_exit: Channel<i32>) -> Result<(), String> {
+fn spawn_terminal(app: tauri::AppHandle, state: State<'_, AppState>, id: String, session_id: Option<String>, cwd: String, cols: u16, rows: u16, shell_mode: Option<String>, shell_command: Option<String>, shell_id: Option<String>, agent: Option<String>, fullscreen_rendering: Option<bool>, force_sync_output: Option<bool>, on_data: Channel<Response>, on_exit: Channel<i32>) -> Result<(), String> {
     let pty_system = native_pty_system();
     let pair = pty_system.openpty(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 }).map_err(|e| format!("Failed to open PTY: {}", e))?;
 
@@ -2039,6 +2041,7 @@ fn spawn_terminal(state: State<'_, AppState>, id: String, session_id: Option<Str
     if mode != "raw" && agent_bin == "claude" && force_sync_output.unwrap_or(true) {
         cmd.env("CLAUDE_CODE_FORCE_SYNC_OUTPUT", "1");
     }
+    for (key, value) in opencode_status_env(&app) { cmd.env(key, value); }
     // Empty cwd → fall back to the user's home directory (raw shells launched from home view).
     let effective_cwd = if cwd.is_empty() {
         dirs::home_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| ".".to_string())
@@ -2147,13 +2150,34 @@ fn close_terminal(state: State<'_, AppState>, id: String) -> Result<(), String> 
     Ok(())
 }
 
+fn live_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
+    use tauri::Manager;
+    Some(app.path().app_data_dir().ok()?.join("live"))
+}
+
+// opencode 1 has no way to tell a terminal what it is doing, but it has plugins. This loads ours for
+// the opencode started here, on top of the user's own settings, which stay untouched.
+fn opencode_status_env(app: &tauri::AppHandle) -> Vec<(&'static str, String)> {
+    const CONFIG: &str = "OPENCODE_CONFIG_CONTENT";
+    if std::env::var_os(CONFIG).is_some() { return vec![]; } // the user's own
+    let Some(dir) = live_dir(app) else { return vec![] };
+    let plugin = dir.join("opencode-status.js");
+    let current = include_str!("opencode-status.js");
+    if fs::read_to_string(&plugin).ok().as_deref() != Some(current)
+        && fs::create_dir_all(&dir).and_then(|_| fs::write(&plugin, current)).is_err() { return vec![]; }
+    let path = plugin.to_string_lossy().replace('\\', "/");
+    let url = format!("file:///{}", path.trim_start_matches('/').replace('%', "%25").replace(' ', "%20").replace('#', "%23"));
+    vec![(CONFIG, serde_json::json!({ "plugin": [url] }).to_string()), ("XSHELL_LIVE_DIR", dir.to_string_lossy().into_owned())]
+}
+
 // Live agent state per terminal id. Terminals without a readable agent have no entry.
 #[tauri::command]
-async fn get_live_agents(state: State<'_, AppState>) -> Result<HashMap<String, live::LiveAgent>, String> {
+async fn get_live_agents(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<HashMap<String, live::LiveAgent>, String> {
     let roots: Vec<(String, u32)> = state.terminals.lock().unwrap().iter()
         .filter_map(|(id, t)| Some((id.clone(), t.pid?))).collect();
     let (Some(home), Some(projects)) = (dirs::home_dir(), get_claude_projects_dir()) else { return Ok(HashMap::new()) };
-    let sessions = live::read_live_sessions(&home.join(".claude").join("sessions"));
+    let mut sessions = live::read_live_sessions(&home.join(".claude").join("sessions"));
+    if let Some(dir) = live_dir(&app) { sessions.extend(live::read_live_sessions(&dir)); }
     if roots.is_empty() || sessions.is_empty() { return Ok(HashMap::new()); }
     let parents = live::process_parents();
     Ok(roots.into_iter().filter_map(|(id, pid)| {
@@ -3318,9 +3342,13 @@ pub fn run() {
             tauri::WebviewWindowBuilder::from_config(app.handle(), &main)?
                 .enable_clipboard_access()
                 .build()?;
+            // Left by agents that were killed; their process ids may be reused.
+            for f in live_dir(app.handle()).and_then(|d| fs::read_dir(d).ok()).into_iter().flatten().flatten() {
+                if f.path().extension().map_or(false, |e| e == "json") { let _ = fs::remove_file(f.path()); }
+            }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![list_claude_projects, get_sessions, get_all_recent_sessions, get_session_messages, read_image_base64, save_dropped_file, read_text_file, reveal_in_explorer, list_dir, search::find_files, search::find_text, search::view_file, search::resolve_paths, hunks::git_apply_hunk, history::search_history, sketch::list_sketches, sketch::new_sketch, sketch::load_sketch, sketch::save_sketch, sketch::rename_sketch, sketch::delete_sketch, open_url, get_username, get_home_dir, get_project_skills, get_project_memories, get_git_status, get_git_log, git_diff, get_git_root, git_stage, git_unstage, git_discard, list_git_branches, git_checkout, list_project_session_ids, detect_session_branch, probe_statusline_setup, get_global_rate_limits, detect_agent_binary, list_codex_projects, list_cursor_projects, list_opencode_projects, list_antigravity_projects, get_codex_context, get_cursor_context, get_opencode_context, get_antigravity_context, get_claude_cost_summary, get_codex_usage, spawn_terminal, write_terminal, resize_terminal, close_terminal, get_live_agents])
+        .invoke_handler(tauri::generate_handler![list_claude_projects, get_sessions, get_all_recent_sessions, get_session_messages, read_image_base64, save_dropped_file, read_text_file, reveal_in_explorer, list_dir, search::find_files, search::find_text, search::view_file, search::resolve_paths, hunks::git_apply_hunk, history::search_history, commit::git_commit, commit::git_push, commit::write_commit_message, notify::notify, notify::clear_notification, sketch::list_sketches, sketch::new_sketch, sketch::load_sketch, sketch::save_sketch, sketch::rename_sketch, sketch::delete_sketch, open_url, get_username, get_home_dir, get_project_skills, get_project_memories, get_git_status, get_git_log, git_diff, get_git_root, git_stage, git_unstage, git_discard, list_git_branches, git_checkout, list_project_session_ids, detect_session_branch, probe_statusline_setup, get_global_rate_limits, detect_agent_binary, list_codex_projects, list_cursor_projects, list_opencode_projects, list_antigravity_projects, get_codex_context, get_cursor_context, get_opencode_context, get_antigravity_context, get_claude_cost_summary, get_codex_usage, spawn_terminal, write_terminal, resize_terminal, close_terminal, get_live_agents])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
