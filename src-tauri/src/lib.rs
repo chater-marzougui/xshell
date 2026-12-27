@@ -17,6 +17,7 @@ mod live;
 mod notify;
 mod search;
 mod sketch;
+mod tail;
 
 // ── Types ──────────────────────────────────────────────────────────────
 
@@ -77,7 +78,8 @@ pub struct SessionInfo {
 // ── State ──────────────────────────────────────────────────────────────
 
 struct TerminalHandle {
-    writer: Box<dyn Write + Send>,
+    // To a thread that writes to the program: one that stops reading must not block the window.
+    input: std::sync::mpsc::Sender<Vec<u8>>,
     master: Box<dyn portable_pty::MasterPty + Send>,
     pid: Option<u32>,
 }
@@ -111,6 +113,18 @@ fn read_tail(path: &std::path::Path) -> Option<String> {
 // A transcript also records other folders (a `cd` in a tool call, or where the session lived
 // before /cd), so prefer the cwd that encodes to the directory's own name.
 fn project_cwd(project_dir: &std::path::Path) -> Option<String> {
+    // The folder name is made from the path, so a match stays right; finding it can mean reading
+    // through every transcript.
+    static KNOWN: OnceLock<Mutex<HashMap<PathBuf, String>>> = OnceLock::new();
+    let known = KNOWN.get_or_init(Default::default);
+    if let Some(cwd) = known.lock().unwrap().get(project_dir) { return Some(cwd.clone()); }
+    let cwd = find_project_cwd(project_dir)?;
+    let exact = project_dir.file_name().map_or(false, |n| n.to_string_lossy() == encode_project_name(&cwd));
+    if exact { known.lock().unwrap().insert(project_dir.to_path_buf(), cwd.clone()); }
+    Some(cwd)
+}
+
+fn find_project_cwd(project_dir: &std::path::Path) -> Option<String> {
     let dir_name = project_dir.file_name()?.to_string_lossy().to_string();
     let transcripts: Vec<PathBuf> = fs::read_dir(project_dir).ok()?.flatten().map(|e| e.path())
         .filter(|p| p.extension().map_or(false, |ext| ext == "jsonl")).collect();
@@ -203,9 +217,8 @@ fn system_time_to_iso(time: SystemTime) -> String {
 
 // Cached SessionInfo keyed by JSONL path. The cache is invalidated whenever the JSONL's
 // mtime changes (active session got a new turn) OR the xshell-stats sidecar's mtime
-// changes (cost/rate-limit refresh). Active sessions still re-parse on every tick — those
-// are 1-2 files. Idle sessions cost only two stat() calls. Drops the title-sync poll cost
-// from "parse every JSONL in the project every 5s" (tens of MB) to a few syscalls.
+// changes (cost/rate-limit refresh). Idle sessions cost only two stat() calls; active ones are
+// continued from where the last read stopped (tail.rs).
 struct SessionCacheEntry {
     jsonl_mtime: SystemTime,
     stats_mtime: Option<SystemTime>,
@@ -220,6 +233,145 @@ fn session_cache() -> &'static Mutex<HashMap<PathBuf, SessionCacheEntry>> {
 
 fn stats_path_for(session_id: &str) -> Option<PathBuf> {
     Some(dirs::home_dir()?.join(".claude").join("xshell-stats").join(format!("{}.json", session_id)))
+}
+
+// What the lists show about a Claude session, gathered line by line.
+#[derive(Default, Clone)]
+struct ClaudeChat {
+    // Three independent title sources. `custom-title` is what `/rename` writes (also `claude -n`,
+    // though the app no longer uses that flag). `agent-name` mirrors `custom-title` for branched
+    // sessions. `ai-title` is Claude's auto-summary, emitted after the first turn — only present
+    // when no custom title exists. We resolve precedence at the end so a user-chosen name always
+    // beats the AI summary.
+    custom_title: String,
+    agent_name: String,
+    ai_title: String,
+    first_human_message: String,
+    message_count: usize,
+    git_branch: String,
+    claude_version: String,
+    tool_use_count: usize,
+    duration_ms: u64,
+    // Track the latest per-line timestamp on real conversation turns (user/assistant).
+    // ISO-8601 strings are lexicographically sortable, so String::max() works.
+    last_message_ts: String,
+    // Model + usage — we care about the LAST assistant turn (for the context-used bar).
+    // Cost is NOT computed here; we rely entirely on the xshell-stats statusline hook below
+    // for authoritative numbers. Synthesizing a price-table estimate would drift every time
+    // pricing changes and only ever undercount (no system-prompt / tools tokens in JSONL).
+    latest_model: String,
+    last_input: u64,
+    last_cache_creation: u64,
+    last_cache_read: u64,
+    // Track max observed context across the whole session — used to auto-detect 1M context.
+    // If we ever see > 200k, the session must be on the 1M beta (a normal 200k session would
+    // have auto-compacted before hitting the limit).
+    max_context_observed: u64,
+    // Lifetime per-category token totals across every non-synthetic assistant turn. Powers
+    // the Tokens view of the project stats panel without depending on the xshell-stats hook.
+    total_input_tokens: u64,
+    total_cache_creation_tokens: u64,
+    total_cache_read_tokens: u64,
+    total_output_tokens: u64,
+    // Per-day breakdown keyed by YYYY-MM-DD. Each value is [input, cache_creation, cache_read,
+    // output] so the UI can render a stacked area chart (cost-impact ordering at render time).
+    daily_tokens: std::collections::BTreeMap<String, [u64; 4]>,
+    // Claude Code splits one assistant API response into multiple JSONL lines — one per content
+    // block (text / thinking / tool_use) — but stamps the SAME `usage` block on every line.
+    // Summing usage on every line over-counts the same API call N times. Dedup by `message.id`
+    // so each real API call contributes its tokens exactly once. Only gates the lifetime totals
+    // and per-day buckets — the "latest" / "max" trackers are idempotent under duplicates.
+    seen_message_ids: HashSet<String>,
+}
+
+impl tail::FromLines for ClaudeChat {
+    fn line(&mut self, json: &serde_json::Value) {
+        if let Some(b) = json.get("gitBranch").and_then(|v| v.as_str()) { self.git_branch = b.to_string(); }
+        if let Some(v) = json.get("version").and_then(|v| v.as_str()) { self.claude_version = v.to_string(); }
+        if let Some(d) = json.get("durationMs").and_then(|v| v.as_u64()) { self.duration_ms += d; }
+        if json.get("toolUseResult").is_some() { self.tool_use_count += 1; }
+
+        let ty = json.get("type").and_then(|t| t.as_str());
+        // Bump the "last activity" timestamp only on user/assistant lines — tool results,
+        // permission-mode flips, and file-history snapshots don't represent user activity.
+        if matches!(ty, Some("user") | Some("human") | Some("assistant")) {
+            if let Some(ts) = json.get("timestamp").and_then(|t| t.as_str()) {
+                if ts > self.last_message_ts.as_str() { self.last_message_ts = ts.to_string(); }
+            }
+        }
+
+        match ty {
+            Some("custom-title") => {
+                if let Some(t) = json.get("customTitle").and_then(|t| t.as_str()) { self.custom_title = t.to_string(); }
+            }
+            Some("ai-title") => {
+                if let Some(t) = json.get("aiTitle").and_then(|t| t.as_str()) { self.ai_title = t.to_string(); }
+            }
+            Some("agent-name") => {
+                if let Some(t) = json.get("agentName").and_then(|t| t.as_str()) { self.agent_name = t.to_string(); }
+            }
+            Some("human") | Some("user") => {
+                // Tool results also arrive as `type: "user"`; counting them would overstate the
+                // conversation length by 2-3x.
+                if let Some(text) = user_prompt_text(json) {
+                    self.message_count += 1;
+                    if self.first_human_message.is_empty() { self.first_human_message = text.chars().take(120).collect(); }
+                }
+            }
+            Some("assistant") => {
+                // Pull model + usage from the assistant's `message` object. We price each
+                // turn against the model that handled it (sessions can switch models), and
+                // remember the last usage for the "current context used" bar.
+                if let Some(msg) = json.get("message") {
+                    let turn_model = msg.get("model").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    // Branch / resume sessions inject `<synthetic>` model entries — those
+                    // are placeholder rows that didn't actually run through a real model,
+                    // so they shouldn't pollute the latest-model badge or get priced.
+                    let is_synthetic = turn_model.starts_with('<') && turn_model.ends_with('>');
+                    if !turn_model.is_empty() && !is_synthetic { self.latest_model = turn_model.clone(); }
+                    if let Some(u) = msg.get("usage") {
+                        if is_synthetic { return; }
+                        let inp = u.get("input_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
+                        let cc  = u.get("cache_creation_input_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
+                        let cr  = u.get("cache_read_input_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
+                        let out = u.get("output_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
+                        self.last_input = inp;
+                        self.last_cache_creation = cc;
+                        self.last_cache_read = cr;
+                        let turn_context = inp + cc + cr;
+                        if turn_context > self.max_context_observed { self.max_context_observed = turn_context; }
+                        // Skip the lifetime/per-day accumulation if we've already seen this
+                        // message.id — see `self.seen_message_ids` declaration above for why.
+                        let message_id = msg.get("id").and_then(|v| v.as_str()).map(|s| s.to_string());
+                        let first_seen = match &message_id {
+                            Some(id) => self.seen_message_ids.insert(id.clone()),
+                            None => true,
+                        };
+                        if first_seen {
+                            self.total_input_tokens += inp;
+                            self.total_cache_creation_tokens += cc;
+                            self.total_cache_read_tokens += cr;
+                            self.total_output_tokens += out;
+                            // Per-day bucket. Use this turn's own ISO timestamp (top-level) so
+                            // days line up with when usage actually happened, not when the
+                            // session ended.
+                            if let Some(ts) = json.get("timestamp").and_then(|v| v.as_str()) {
+                                if ts.len() >= 10 {
+                                    let day = ts[..10].to_string();
+                                    let entry = self.daily_tokens.entry(day).or_insert([0; 4]);
+                                    entry[0] = entry[0].saturating_add(inp);
+                                    entry[1] = entry[1].saturating_add(cc);
+                                    entry[2] = entry[2].saturating_add(cr);
+                                    entry[3] = entry[3].saturating_add(out);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 fn parse_session(path: &std::path::Path, project_name: &str, project_path: &str) -> Option<SessionInfo> {
@@ -243,147 +395,8 @@ fn parse_session(path: &std::path::Path, project_name: &str, project_path: &str)
         }
     }
 
-    let file = fs::File::open(path).ok()?;
-    let reader = BufReader::new(file);
-
-    // Three independent title sources. `custom-title` is what `/rename` writes (also `claude -n`,
-    // though the app no longer uses that flag). `agent-name` mirrors `custom-title` for branched
-    // sessions. `ai-title` is Claude's auto-summary, emitted after the first turn — only present
-    // when no custom title exists. We resolve precedence at the end so a user-chosen name always
-    // beats the AI summary.
-    let mut custom_title = String::new();
-    let mut agent_name = String::new();
-    let mut ai_title = String::new();
-    let mut first_human_message = String::new();
-    let mut message_count: usize = 0;
-    let mut git_branch = String::new();
-    let mut claude_version = String::new();
-    let mut tool_use_count: usize = 0;
-    let mut duration_ms: u64 = 0;
-    // Track the latest per-line timestamp on real conversation turns (user/assistant).
-    // ISO-8601 strings are lexicographically sortable, so String::max() works.
-    let mut last_message_ts: String = String::new();
-
-    // Model + usage — we care about the LAST assistant turn (for the context-used bar).
-    // Cost is NOT computed here; we rely entirely on the xshell-stats statusline hook below
-    // for authoritative numbers. Synthesizing a price-table estimate would drift every time
-    // pricing changes and only ever undercount (no system-prompt / tools tokens in JSONL).
-    let mut latest_model = String::new();
-    let mut last_input: u64 = 0;
-    let mut last_cache_creation: u64 = 0;
-    let mut last_cache_read: u64 = 0;
-    // Track max observed context across the whole session — used to auto-detect 1M context.
-    // If we ever see > 200k, the session must be on the 1M beta (a normal 200k session would
-    // have auto-compacted before hitting the limit).
-    let mut max_context_observed: u64 = 0;
-    // Lifetime per-category token totals across every non-synthetic assistant turn. Powers
-    // the Tokens view of the project stats panel without depending on the xshell-stats hook.
-    let mut total_input_tokens: u64 = 0;
-    let mut total_cache_creation_tokens: u64 = 0;
-    let mut total_cache_read_tokens: u64 = 0;
-    let mut total_output_tokens: u64 = 0;
-    // Per-day breakdown keyed by YYYY-MM-DD. Each value is [input, cache_creation, cache_read,
-    // output] so the UI can render a stacked area chart (cost-impact ordering at render time).
-    let mut daily_tokens: std::collections::BTreeMap<String, [u64; 4]> = std::collections::BTreeMap::new();
-    // Claude Code splits one assistant API response into multiple JSONL lines — one per content
-    // block (text / thinking / tool_use) — but stamps the SAME `usage` block on every line.
-    // Summing usage on every line over-counts the same API call N times. Dedup by `message.id`
-    // so each real API call contributes its tokens exactly once. Only gates the lifetime totals
-    // and per-day buckets — the "latest" / "max" trackers are idempotent under duplicates.
-    let mut seen_message_ids: HashSet<String> = HashSet::new();
-
-    for line in reader.lines().flatten() {
-        let json: serde_json::Value = match serde_json::from_str(&line) {
-            Ok(v) => v,
-            Err(_) => continue,
-        };
-
-        if let Some(b) = json.get("gitBranch").and_then(|v| v.as_str()) { git_branch = b.to_string(); }
-        if let Some(v) = json.get("version").and_then(|v| v.as_str()) { claude_version = v.to_string(); }
-        if let Some(d) = json.get("durationMs").and_then(|v| v.as_u64()) { duration_ms += d; }
-        if json.get("toolUseResult").is_some() { tool_use_count += 1; }
-
-        let ty = json.get("type").and_then(|t| t.as_str());
-        // Bump the "last activity" timestamp only on user/assistant lines — tool results,
-        // permission-mode flips, and file-history snapshots don't represent user activity.
-        if matches!(ty, Some("user") | Some("human") | Some("assistant")) {
-            if let Some(ts) = json.get("timestamp").and_then(|t| t.as_str()) {
-                if ts > last_message_ts.as_str() { last_message_ts = ts.to_string(); }
-            }
-        }
-
-        match ty {
-            Some("custom-title") => {
-                if let Some(t) = json.get("customTitle").and_then(|t| t.as_str()) { custom_title = t.to_string(); }
-            }
-            Some("ai-title") => {
-                if let Some(t) = json.get("aiTitle").and_then(|t| t.as_str()) { ai_title = t.to_string(); }
-            }
-            Some("agent-name") => {
-                if let Some(t) = json.get("agentName").and_then(|t| t.as_str()) { agent_name = t.to_string(); }
-            }
-            Some("human") | Some("user") => {
-                // Tool results also arrive as `type: "user"`; counting them would overstate the
-                // conversation length by 2-3x.
-                if let Some(text) = user_prompt_text(&json) {
-                    message_count += 1;
-                    if first_human_message.is_empty() { first_human_message = text.chars().take(120).collect(); }
-                }
-            }
-            Some("assistant") => {
-                // Pull model + usage from the assistant's `message` object. We price each
-                // turn against the model that handled it (sessions can switch models), and
-                // remember the last usage for the "current context used" bar.
-                if let Some(msg) = json.get("message") {
-                    let turn_model = msg.get("model").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                    // Branch / resume sessions inject `<synthetic>` model entries — those
-                    // are placeholder rows that didn't actually run through a real model,
-                    // so they shouldn't pollute the latest-model badge or get priced.
-                    let is_synthetic = turn_model.starts_with('<') && turn_model.ends_with('>');
-                    if !turn_model.is_empty() && !is_synthetic { latest_model = turn_model.clone(); }
-                    if let Some(u) = msg.get("usage") {
-                        if is_synthetic { continue; }
-                        let inp = u.get("input_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
-                        let cc  = u.get("cache_creation_input_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
-                        let cr  = u.get("cache_read_input_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
-                        let out = u.get("output_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
-                        last_input = inp;
-                        last_cache_creation = cc;
-                        last_cache_read = cr;
-                        let turn_context = inp + cc + cr;
-                        if turn_context > max_context_observed { max_context_observed = turn_context; }
-                        // Skip the lifetime/per-day accumulation if we've already seen this
-                        // message.id — see `seen_message_ids` declaration above for why.
-                        let message_id = msg.get("id").and_then(|v| v.as_str()).map(|s| s.to_string());
-                        let first_seen = match &message_id {
-                            Some(id) => seen_message_ids.insert(id.clone()),
-                            None => true,
-                        };
-                        if first_seen {
-                            total_input_tokens += inp;
-                            total_cache_creation_tokens += cc;
-                            total_cache_read_tokens += cr;
-                            total_output_tokens += out;
-                            // Per-day bucket. Use this turn's own ISO timestamp (top-level) so
-                            // days line up with when usage actually happened, not when the
-                            // session ended.
-                            if let Some(ts) = json.get("timestamp").and_then(|v| v.as_str()) {
-                                if ts.len() >= 10 {
-                                    let day = ts[..10].to_string();
-                                    let entry = daily_tokens.entry(day).or_insert([0; 4]);
-                                    entry[0] = entry[0].saturating_add(inp);
-                                    entry[1] = entry[1].saturating_add(cc);
-                                    entry[2] = entry[2].saturating_add(cr);
-                                    entry[3] = entry[3].saturating_add(out);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
+    static TAILS: OnceLock<tail::Tails<ClaudeChat>> = OnceLock::new();
+    let ClaudeChat { custom_title, agent_name, ai_title, first_human_message, message_count, git_branch, claude_version, tool_use_count, duration_ms, last_message_ts, latest_model, last_input, last_cache_creation, last_cache_read, max_context_observed, total_input_tokens, total_cache_creation_tokens, total_cache_read_tokens, total_output_tokens, daily_tokens, .. } = TAILS.get_or_init(tail::Tails::new).read(path, Clone::clone)?;
 
     let mut context_tokens = last_input + last_cache_creation + last_cache_read;
     // Auto-detect 1M context: a 200k-limit session would have auto-compacted well before
@@ -526,69 +539,70 @@ fn codex_message(payload: &serde_json::Value) -> Option<(&'static str, String)> 
     }
 }
 
-fn parse_codex_session(path: &std::path::Path, names: &HashMap<String, String>) -> Option<SessionInfo> {
-    let content = fs::read_to_string(path).ok()?;
-
-    let mut session_id = String::new();
-    let mut cwd = String::new();
-    let mut git_branch = String::new();
-    let mut cli_version = String::new();
-    let mut model = String::new();
-    let mut first_user_message = String::new();
-    let mut message_count = 0usize;
-    let mut context_tokens = 0u64;
-    let mut context_limit = 0u64;
-    let mut last_ts = String::new();
+// The same for a Codex session.
+#[derive(Default, Clone)]
+struct CodexChat {
+    session_id: String,
+    cwd: String,
+    git_branch: String,
+    cli_version: String,
+    model: String,
+    first_user_message: String,
+    message_count: usize,
+    context_tokens: u64,
+    context_limit: u64,
+    last_ts: String,
     // Token accounting: total_token_usage snapshots are cumulative and monotonic, so the
     // per-day buckets come from diffing consecutive snapshots (robust against Codex writing
     // several token_count events per turn). Band mapping onto Claude's [input,
     // cache_creation, cache_read, output]: non-cached input, 0 (no such concept), cached
     // input, output (already includes reasoning tokens — total = input + output holds).
-    let mut daily_tokens: std::collections::BTreeMap<String, [u64; 4]> = Default::default();
-    let mut prev_totals: (u64, u64, u64) = (0, 0, 0); // (input, cached_input, output)
-    let mut last_totals: (u64, u64, u64) = (0, 0, 0);
+    daily_tokens: std::collections::BTreeMap<String, [u64; 4]>,
+    prev_totals: (u64, u64, u64), // (input, cached_input, output)
+    last_totals: (u64, u64, u64),
+}
 
-    for line in content.lines() {
-        let Ok(json) = serde_json::from_str::<serde_json::Value>(line) else { continue };
-        if let Some(ts) = json.get("timestamp").and_then(|v| v.as_str()) { last_ts = ts.to_string(); }
-        let Some(payload) = json.get("payload") else { continue };
+impl tail::FromLines for CodexChat {
+    fn line(&mut self, json: &serde_json::Value) {
+        if let Some(ts) = json.get("timestamp").and_then(|v| v.as_str()) { self.last_ts = ts.to_string(); }
+        let Some(payload) = json.get("payload") else { return };
         match json.get("type").and_then(|v| v.as_str()) {
             Some("session_meta") => {
-                session_id = payload.get("id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-                cwd = payload.get("cwd").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-                cli_version = payload.get("cli_version").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-                git_branch = payload.get("git").and_then(|g| g.get("branch")).and_then(|v| v.as_str()).unwrap_or_default().to_string();
+                self.session_id = payload.get("id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+                self.cwd = payload.get("cwd").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+                self.cli_version = payload.get("cli_version").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+                self.git_branch = payload.get("git").and_then(|g| g.get("branch")).and_then(|v| v.as_str()).unwrap_or_default().to_string();
             }
             Some("turn_context") => {
-                if let Some(m) = payload.get("model").and_then(|v| v.as_str()) { model = m.to_string(); }
+                if let Some(m) = payload.get("model").and_then(|v| v.as_str()) { self.model = m.to_string(); }
             }
             Some("event_msg") => match payload.get("type").and_then(|v| v.as_str()) {
                 Some("user_message" | "item_completed") => {
                     if let Some(("user", m)) = codex_message(payload) {
-                        message_count += 1;
-                        if first_user_message.is_empty() { first_user_message = m.trim().replace('\n', " ").chars().take(120).collect(); }
+                        self.message_count += 1;
+                        if self.first_user_message.is_empty() { self.first_user_message = m.trim().replace('\n', " ").chars().take(120).collect(); }
                     }
                 }
                 Some("token_count") => {
                     if let Some(info) = payload.get("info") {
                         if let Some(last) = info.get("last_token_usage") {
                             let turn = last.get("input_tokens").and_then(|v| v.as_u64()).unwrap_or(0) + last.get("output_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
-                            if turn > 0 { context_tokens = turn; }
+                            if turn > 0 { self.context_tokens = turn; }
                         }
-                        if let Some(w) = info.get("model_context_window").and_then(|v| v.as_u64()) { context_limit = w; }
+                        if let Some(w) = info.get("model_context_window").and_then(|v| v.as_u64()) { self.context_limit = w; }
                         if let Some(totals) = info.get("total_token_usage") {
                             let input = totals.get("input_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
                             let cached = totals.get("cached_input_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
                             let output = totals.get("output_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
-                            let (d_input, d_cached, d_output) = (input.saturating_sub(prev_totals.0), cached.saturating_sub(prev_totals.1), output.saturating_sub(prev_totals.2));
-                            if (d_input + d_output > 0) && last_ts.len() >= 10 {
-                                let day = daily_tokens.entry(last_ts[..10].to_string()).or_insert([0, 0, 0, 0]);
+                            let (d_input, d_cached, d_output) = (input.saturating_sub(self.prev_totals.0), cached.saturating_sub(self.prev_totals.1), output.saturating_sub(self.prev_totals.2));
+                            if (d_input + d_output > 0) && self.last_ts.len() >= 10 {
+                                let day = self.daily_tokens.entry(self.last_ts[..10].to_string()).or_insert([0, 0, 0, 0]);
                                 day[0] += d_input.saturating_sub(d_cached);
                                 day[2] += d_cached;
                                 day[3] += d_output;
                             }
-                            prev_totals = (input, cached, output);
-                            last_totals = (input, cached, output);
+                            self.prev_totals = (input, cached, output);
+                            self.last_totals = (input, cached, output);
                         }
                     }
                 }
@@ -597,6 +611,11 @@ fn parse_codex_session(path: &std::path::Path, names: &HashMap<String, String>) 
             _ => {}
         }
     }
+}
+
+fn parse_codex_session(path: &std::path::Path, names: &HashMap<String, String>) -> Option<SessionInfo> {
+    static TAILS: OnceLock<tail::Tails<CodexChat>> = OnceLock::new();
+    let CodexChat { session_id, cwd, git_branch, cli_version, model, first_user_message, message_count, context_tokens, context_limit, last_ts, daily_tokens, last_totals, .. } = TAILS.get_or_init(tail::Tails::new).read(path, Clone::clone)?;
 
     if session_id.is_empty() || cwd.is_empty() { return None; }
     let timestamp = if last_ts.is_empty() { fs::metadata(path).ok().and_then(|m| m.modified().ok()).map(system_time_to_iso).unwrap_or_default() } else { last_ts };
@@ -620,7 +639,9 @@ fn parse_codex_session(path: &std::path::Path, names: &HashMap<String, String>) 
 
 // ── Commands ───────────────────────────────────────────────────────────
 
-#[tauri::command]
+// `command(async)`: plain commands run on the thread that draws the window, which freezes while
+// they read files or wait for git.
+#[tauri::command(async)]
 fn list_claude_projects() -> Vec<ProjectInfo> {
     let projects_dir = match get_claude_projects_dir() {
         Some(d) if d.exists() => d,
@@ -667,7 +688,7 @@ fn list_claude_projects() -> Vec<ProjectInfo> {
     projects
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_sessions(encoded_name: String) -> Vec<SessionInfo> {
     let mut sessions: Vec<SessionInfo> = vec![];
 
@@ -713,7 +734,7 @@ fn get_sessions(encoded_name: String) -> Vec<SessionInfo> {
     sessions
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_all_recent_sessions(limit: usize) -> Vec<SessionInfo> {
     let mut all_sessions: Vec<SessionInfo> = vec![];
 
@@ -763,7 +784,7 @@ pub struct MessagePreview {
     pub text: String,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_session_messages(encoded_name: String, session_id: String, limit: usize) -> Vec<MessagePreview> {
     let projects_dir = match get_claude_projects_dir() { Some(d) => d, None => return vec![] };
     let path = projects_dir.join(&encoded_name).join(format!("{}.jsonl", session_id));
@@ -795,12 +816,12 @@ fn get_session_messages(encoded_name: String, session_id: String, limit: usize) 
 
 // ── Image Helper ──────────────────────────────────────────────────────
 
-#[tauri::command]
+#[tauri::command(async)]
 fn read_text_file(path: String) -> Result<String, String> {
     fs::read_to_string(&path).map_err(|e| format!("Failed to read file: {}", e))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn read_image_base64(path: String) -> Result<String, String> {
     let data = fs::read(&path).map_err(|e| format!("Failed to read image: {}", e))?;
     let ext = std::path::Path::new(&path).extension().and_then(|e| e.to_str()).unwrap_or("png").to_lowercase();
@@ -853,7 +874,7 @@ const MAX_DROPPED_FILE_BYTES: usize = 25 * 1024 * 1024; // ponytail: flat cap, r
 // Ctrl+V with an image on the clipboard: there is no file behind it, so we save the bytes to a
 // temp file and hand back that path, since shells/CLIs take a path, not raw bytes.
 // Bytes travel as base64 (not a JSON number array) to keep the IPC payload small.
-#[tauri::command]
+#[tauri::command(async)]
 fn save_dropped_file(bytes_base64: String, name: String) -> Result<String, String> {
     use std::time::{SystemTime, UNIX_EPOCH};
     let bytes = decode_base64(&bytes_base64);
@@ -1192,7 +1213,7 @@ fn parse_plugin_key(key: &str) -> (String, Option<String>) {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_project_skills(project_path: String) -> ProjectSkills {
     let empty = || ProjectSkills { personal_skills: vec![], project_skills: vec![], plugins: vec![], user_mcps: vec![], project_mcps: vec![], subagents: vec![], slash_commands: vec![], hooks: vec![], claude_md_files: vec![], settings_sources: vec![] };
     let home = match dirs::home_dir() { Some(h) => h, None => return empty() };
@@ -1344,7 +1365,7 @@ fn find_git_root(start: &std::path::Path) -> Option<PathBuf> {
 // All worktrees/subdirs within the same repo share one memory folder; outside a repo the
 // project path itself is used. Each .md has YAML frontmatter (name/description/type);
 // MEMORY.md is the index and is skipped.
-#[tauri::command]
+#[tauri::command(async)]
 fn get_project_memories(project_path: String) -> ProjectMemories {
     let projects_root = match get_claude_projects_dir() {
         Some(d) => d,
@@ -1675,7 +1696,7 @@ async fn git_diff(cwd: String, path: String, mode: String) -> Result<String, Str
     else { Err(String::from_utf8_lossy(&out.stderr).into_owned()) }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn git_stage(cwd: String, paths: Vec<String>) -> Result<(), String> {
     if paths.is_empty() { return Ok(()); }
     let mut cmd = git_files_cmd(&git_root(&cwd)); // root-relative paths from status; run from the top-level
@@ -1712,7 +1733,7 @@ fn read_forked_from(path: &std::path::Path) -> Option<String> {
     None
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_project_session_ids(cwd: String) -> Vec<String> {
     let projects_dir = match get_claude_projects_dir() { Some(d) => d, None => return vec![] };
     let project_dir = projects_dir.join(encode_project_name(&cwd));
@@ -1730,7 +1751,7 @@ fn list_project_session_ids(cwd: String) -> Vec<String> {
     out
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn detect_session_branch(cwd: String, current_session_id: String, known_session_ids: Vec<String>) -> Option<BranchInfo> {
     // Project dir derivation mirrors how Claude Code encodes paths (slashes/backslashes/colons → dashes).
     let projects_dir = get_claude_projects_dir()?;
@@ -1766,7 +1787,7 @@ fn detect_session_branch(cwd: String, current_session_id: String, known_session_
     None
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn git_unstage(cwd: String, paths: Vec<String>) -> Result<(), String> {
     if paths.is_empty() { return Ok(()); }
     let mut cmd = git_files_cmd(&git_root(&cwd)); // root-relative paths from status; run from the top-level
@@ -1824,7 +1845,7 @@ pub struct GitBranch {
     pub last_commit_relative: String,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_git_branches(cwd: String) -> Vec<GitBranch> {
     // ASCII unit-separator (\x1f) between fields keeps subjects with spaces / tabs intact.
     // Sorted by committer date desc so the dropdown opens with the most-relevant branches up
@@ -1853,7 +1874,7 @@ fn list_git_branches(cwd: String) -> Vec<GitBranch> {
     branches
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn git_checkout(cwd: String, branch: String) -> Result<(), String> {
     // For remote refs we hand `git switch` the bare branch name (e.g. "feature/foo" not
     // "origin/feature/foo"). Since git 2.23, `switch <name>` does DWIM: if no local branch
@@ -2080,7 +2101,11 @@ fn spawn_terminal(app: tauri::AppHandle, state: State<'_, AppState>, id: String,
     drop(pair.slave);
 
     let reader = pair.master.try_clone_reader().map_err(|e| format!("Failed to clone reader: {}", e))?;
-    let writer = pair.master.take_writer().map_err(|e| format!("Failed to take writer: {}", e))?;
+    let mut writer = pair.master.take_writer().map_err(|e| format!("Failed to take writer: {}", e))?;
+    let (input, typed) = std::sync::mpsc::channel::<Vec<u8>>();
+    std::thread::spawn(move || for data in typed {
+        if writer.write_all(&data).and_then(|_| writer.flush()).is_err() { break; }
+    });
 
     // ── PTY → frontend transport ─────────────────────────────────────────
     // Reader thread does blocking reads of large chunks and appends RAW BYTES to a shared
@@ -2148,16 +2173,14 @@ fn spawn_terminal(app: tauri::AppHandle, state: State<'_, AppState>, id: String,
         }
     });
 
-    state.terminals.lock().unwrap().insert(id, TerminalHandle { writer: Box::new(writer), master: pair.master, pid: child.process_id() });
+    state.terminals.lock().unwrap().insert(id, TerminalHandle { input, master: pair.master, pid: child.process_id() });
     Ok(())
 }
 
 #[tauri::command]
 fn write_terminal(state: State<'_, AppState>, id: String, data: String) -> Result<(), String> {
-    let mut terminals = state.terminals.lock().unwrap();
-    if let Some(handle) = terminals.get_mut(&id) {
-        handle.writer.write_all(data.as_bytes()).map_err(|e| format!("Write failed: {}", e))?;
-        handle.writer.flush().map_err(|e| format!("Flush failed: {}", e))?;
+    if let Some(handle) = state.terminals.lock().unwrap().get(&id) {
+        handle.input.send(data.into_bytes()).map_err(|_| "The terminal has ended".to_string())?;
     }
     Ok(())
 }
@@ -2236,7 +2259,7 @@ pub struct StatuslineProbe {
     pub stats_dir_path: String,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn probe_statusline_setup() -> StatuslineProbe {
     let home = dirs::home_dir().unwrap_or_default();
     let stats_dir = home.join(".claude").join("xshell-stats");
@@ -2294,7 +2317,7 @@ pub struct GlobalRateLimits {
     pub source_session_id: Option<String>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_global_rate_limits() -> GlobalRateLimits {
     let mut out = GlobalRateLimits {
         five_hour_pct: None, seven_day_pct: None,
@@ -2367,7 +2390,7 @@ pub struct CodexContext {
     pub sections: Vec<AgentContextSection>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_codex_context(project_path: String) -> CodexContext {
     let home = dirs::home_dir();
     let mut sections: Vec<AgentContextSection> = vec![];
@@ -2451,7 +2474,7 @@ pub struct CursorContext {
     pub sections: Vec<AgentContextSection>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_cursor_context(project_path: String) -> CursorContext {
     let pp = std::path::Path::new(&project_path);
     let mut sections: Vec<AgentContextSection> = vec![];
@@ -2523,7 +2546,7 @@ pub struct ClaudeCostSummary {
     pub daily: Vec<DailyUsd>, // ascending by date; today/this-week math happens client-side
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_claude_cost_summary() -> ClaudeCostSummary {
     let Some(home) = dirs::home_dir() else { return ClaudeCostSummary { connected: false, daily: vec![] } };
     let stats_dir = home.join(".claude").join("xshell-stats");
@@ -2572,7 +2595,7 @@ pub struct CodexUsage {
     pub daily_sessions: Vec<DailySessionCount>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_codex_usage() -> CodexUsage {
     let mut out = CodexUsage { present: false, primary: None, secondary: None, plan_type: None, rate_limits_updated_iso: None, daily_sessions: vec![] };
     let Some(home) = dirs::home_dir() else { return out };
@@ -2644,7 +2667,7 @@ pub struct CodexProjectInfo {
     pub last_active: String,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_codex_projects() -> Vec<CodexProjectInfo> {
     let Some(home) = dirs::home_dir() else { return vec![] };
     let sessions_dir = home.join(".codex").join("sessions");
@@ -2765,7 +2788,7 @@ fn parse_cursor_session(chat_dir: &std::path::Path, ws_map: &HashMap<String, Str
 
 // Directories Cursor has been used in — for the Add Projects picker's per-agent marks.
 // Same shape as the Claude/Codex project lists; grouped by each chat's resolved cwd.
-#[tauri::command]
+#[tauri::command(async)]
 fn list_cursor_projects() -> Vec<CodexProjectInfo> {
     let ws = cursor_workspace_map();
     let mut by_cwd: HashMap<String, (usize, String)> = HashMap::new();
@@ -2917,7 +2940,7 @@ fn parse_opencode_sessions() -> Vec<SessionInfo> {
 
 // Directories opencode has been used in — for the Add Projects picker's per-agent marks.
 // Grouped from the sessions' recorded directories, same shape as the other agents' lists.
-#[tauri::command]
+#[tauri::command(async)]
 fn list_opencode_projects() -> Vec<CodexProjectInfo> {
     let mut by_cwd: HashMap<String, (usize, String)> = HashMap::new();
     for s in parse_opencode_sessions() {
@@ -2985,7 +3008,7 @@ fn opencode_config_files(project_path: &std::path::Path) -> Vec<(PathBuf, &'stat
     files.into_iter().filter(|(p, _)| p.exists()).collect()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_opencode_context(project_path: String) -> OpencodeContext {
     let pp = std::path::Path::new(&project_path);
     let mut sections: Vec<AgentContextSection> = vec![];
@@ -3199,7 +3222,7 @@ fn parse_antigravity_sessions() -> Vec<SessionInfo> {
 }
 
 // Directories Antigravity has been used in — for the Add Projects picker's per-agent marks.
-#[tauri::command]
+#[tauri::command(async)]
 fn list_antigravity_projects() -> Vec<CodexProjectInfo> {
     let mut by_cwd: HashMap<String, (usize, String)> = HashMap::new();
     for s in parse_antigravity_sessions() {
@@ -3226,7 +3249,7 @@ pub struct AntigravityContext {
     pub sections: Vec<AgentContextSection>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_antigravity_context(project_path: String) -> AntigravityContext {
     let pp = std::path::Path::new(&project_path);
     let home = dirs::home_dir();
@@ -3351,6 +3374,22 @@ async fn detect_agent_binary(binary: String) -> Result<AgentBinaryProbe, String>
     Ok(AgentBinaryProbe { installed: true, path: Some(path), version })
 }
 
+// While the window is minimized the web view may hand its memory to other programs.
+#[cfg(windows)]
+fn set_low_memory(window: &tauri::Window, low: bool) {
+    use tauri::Manager;
+    use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL};
+    use windows_core::Interface;
+    static LOW: AtomicBool = AtomicBool::new(false);
+    if LOW.swap(low, Ordering::Relaxed) == low { return; }
+    let Some(webview) = window.app_handle().get_webview_window(window.label()) else { return };
+    let _ = webview.with_webview(move |w| unsafe {
+        let _ = w.controller().CoreWebView2()
+            .and_then(|c| c.cast::<ICoreWebView2_19>())
+            .and_then(|c| c.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL(low as i32)));
+    });
+}
+
 // ── App Setup ──────────────────────────────────────────────────────────
 
 pub fn run() {
@@ -3381,6 +3420,12 @@ pub fn run() {
                 if f.path().extension().map_or(false, |e| e == "json") { let _ = fs::remove_file(f.path()); }
             }
             Ok(())
+        })
+        .on_window_event(|_window, _event| {
+            #[cfg(windows)]
+            if matches!(_event, tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Focused(_)) {
+                set_low_memory(_window, _window.is_minimized().unwrap_or(false));
+            }
         })
         .invoke_handler(tauri::generate_handler![list_claude_projects, get_sessions, get_all_recent_sessions, get_session_messages, read_image_base64, save_dropped_file, read_text_file, reveal_in_explorer, list_dir, search::find_files, search::find_text, search::view_file, search::resolve_paths, hunks::git_apply_hunk, history::search_history, commit::git_commit, commit::git_push, commit::write_commit_message, notify::notify, notify::clear_notification, sketch::list_sketches, sketch::new_sketch, sketch::load_sketch, sketch::save_sketch, sketch::rename_sketch, sketch::delete_sketch, sketch::sketch_drawing_stem, sketch::read_sketch_drawing, sketch::accept_sketch_drawing, sketch::draw_on_sketch, open_url, get_username, get_home_dir, get_project_skills, get_project_memories, get_git_status, get_git_log, git_diff, get_git_root, git_stage, git_unstage, git_discard, list_git_branches, git_checkout, list_project_session_ids, detect_session_branch, probe_statusline_setup, get_global_rate_limits, detect_agent_binary, list_codex_projects, list_cursor_projects, list_opencode_projects, list_antigravity_projects, get_codex_context, get_cursor_context, get_opencode_context, get_antigravity_context, get_claude_cost_summary, get_codex_usage, spawn_terminal, write_terminal, resize_terminal, close_terminal, get_live_agents])
         .run(tauri::generate_context!())
@@ -3534,5 +3579,67 @@ mod tests {
     #[test]
     fn file_addresses_keep_their_accents() {
         assert_eq!(percent_decode("C:/Users/Ren%C3%A9e/été%20%zz"), "C:/Users/Renée/été %zz");
+    }
+
+    fn said(id: usize, text: &str) -> String {
+        format!("{}\n", json!({"type": "assistant", "timestamp": "2026-12-27T10:00:00Z", "message": {"id": format!("m{id}"), "model": "x", "usage": {"input_tokens": 1, "output_tokens": 10}, "content": [{"type": "text", "text": text}]}}))
+    }
+    fn asked(text: &str) -> String { format!("{}\n", json!({"type": "user", "message": {"content": text}})) }
+    fn append(p: &std::path::Path, s: &str) { fs::OpenOptions::new().append(true).open(p).unwrap().write_all(s.as_bytes()).unwrap(); }
+    fn counts(p: &std::path::Path) -> (usize, u64, String) { let s = parse_session(p, "p", "/p").unwrap(); (s.message_count, s.total_output_tokens, s.title) }
+
+    #[test]
+    fn a_growing_chat_is_read_from_where_it_stopped() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("grow.jsonl");
+        fs::write(&p, asked("first") + &said(1, "a") + &said(1, "a, second part")).unwrap();
+        assert_eq!(counts(&p), (1, 10, "first".into()));
+        // What was read is not read again: a change there goes unnoticed.
+        let text = fs::read_to_string(&p).unwrap().replace("first", "FIRST");
+        fs::write(&p, text).unwrap();
+        append(&p, &(said(1, "a, third part") + &asked("more") + &said(2, "b")));
+        assert_eq!(counts(&p), (2, 20, "first".into()));
+    }
+
+    #[test]
+    fn a_line_still_being_written_is_read_once_complete() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("half.jsonl");
+        let line = asked("née é");
+        let cut = line.find('é').unwrap() + 1; // inside a letter
+        fs::write(&p, [asked("one").as_bytes(), &line.as_bytes()[..cut]].concat()).unwrap();
+        assert_eq!(counts(&p).0, 1);
+        fs::OpenOptions::new().append(true).open(&p).unwrap().write_all(&line.as_bytes()[cut..]).unwrap();
+        assert_eq!(counts(&p).0, 2);
+        append(&p, asked("no line end").trim_end());
+        assert_eq!(counts(&p).0, 3);
+        append(&p, &format!("\n{}", asked("four")));
+        assert_eq!(counts(&p).0, 4);
+    }
+
+    #[test]
+    fn a_replaced_chat_is_read_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("new.jsonl");
+        fs::write(&p, asked("one") + &asked("two")).unwrap();
+        assert_eq!(counts(&p).0, 2);
+        fs::write(&p, asked("short")).unwrap();
+        assert_eq!(counts(&p), (1, 0, "short".into()));
+        fs::write(&p, asked("other") + &asked("text") + &asked("longer than before")).unwrap();
+        assert_eq!(counts(&p), (3, 0, "other".into()));
+    }
+
+    #[test]
+    fn a_growing_codex_session_is_read_from_where_it_stopped() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("rollout.jsonl");
+        let user = |t: &str| format!("{}\n", json!({"type": "event_msg", "payload": {"type": "user_message", "message": t}}));
+        fs::write(&p, format!("{}\n", json!({"type": "session_meta", "payload": {"id": "abcdef123", "cwd": "/p"}})) + &user("first") + &format!("{}\n", json!({"type": "other", "text": "-".repeat(300)}))).unwrap();
+        assert_eq!(parse_codex_session(&p, &HashMap::new()).unwrap().message_count, 1);
+        let text = fs::read_to_string(&p).unwrap().replace("first", "FIRST");
+        fs::write(&p, text + &user("second")).unwrap();
+        let s = parse_codex_session(&p, &HashMap::new()).unwrap();
+        assert_eq!((s.message_count, s.title.as_str()), (2, "first"));
+        assert_eq!(parse_codex_session(&p, &HashMap::from([("abcdef123".to_string(), "Named".to_string())])).unwrap().title, "Named");
     }
 }

@@ -21,6 +21,7 @@ import { createTerminal, onAttention as listenForAttention, openLinkOnModifier }
 import { keyAction } from "../lib/terminalKeys";
 import { formatPaths } from "../lib/terminalPaths";
 import { DROP_PATHS_EVENT } from "../lib/pathDrag";
+import { whileVisible } from "../lib/whileVisible";
 import { trackProgramStatus, type LiveState } from "../lib/programStatus";
 import { blobToBase64 } from "../lib/blob";
 import { sketchOnImage } from "../lib/sketchPicture";
@@ -35,6 +36,9 @@ import type { ThemeMode } from "./SettingsView";
 const DEFAULT_FONT_SIZE = 14;
 const MIN_FONT_SIZE = 8;
 const MAX_FONT_SIZE = 32;
+// xterm keeps 12 bytes per cell, blank ones too: about 1 MB per 500 lines of a wide window.
+const SCROLLBACK_LINES = 5000;
+const WEBGL_RELEASE_MS = 10_000;
 // Bold weight always sits two CSS steps above the regular weight so the contrast between
 // normal/bold scales with the user's pick. Capped at 900 (the heaviest CSS weight).
 const BOLD_OFFSET = 200;
@@ -214,6 +218,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
   const terminalRef = useRef<Terminal | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
   const webglAddonRef = useRef<WebglAddon | null>(null);
+  const webglRef = useRef<ReturnType<typeof whileVisible> | null>(null);
   const [_error, setError] = useState<string | null>(null);
   const tabRef = useRef(tab);
   tabRef.current = tab;
@@ -407,7 +412,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
       cursorBlink: false,
       cursorStyle: "bar",
       cursorInactiveStyle: "outline",
-      scrollback: 10000,
+      scrollback: SCROLLBACK_LINES,
       allowProposedApi: true,
       minimumContrastRatio: 1,
     }, openUrl);
@@ -451,14 +456,17 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
     // DOM renderer. The addon also raises a `contextLoss` event if the driver yanks the
     // context later — we dispose on that so xterm reverts cleanly to DOM rendering instead
     // of leaving a frozen canvas behind.
-    if (webglRendering) {
+    // Only while the tab can be seen: each context holds about 20 MB of graphics memory.
+    const webgl = whileVisible(() => {
       try {
         const addon = new WebglAddon();
         addon.onContextLoss(() => { addon.dispose(); webglAddonRef.current = null; });
         term.loadAddon(addon);
         webglAddonRef.current = addon;
       } catch (_) { /* WebGL unavailable — DOM renderer takes over automatically */ }
-    }
+    }, () => { webglAddonRef.current?.dispose(); webglAddonRef.current = null; }, WEBGL_RELEASE_MS);
+    webgl.enable(webglRendering);
+    webglRef.current = webgl;
 
     const insertPaths = (paths: string[]) => {
       const isAgent = (tabRef.current.shellMode || "claude") === "claude";
@@ -569,7 +577,9 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
     resizeObserver.observe(containerRef.current);
 
     const intersectionObserver = new IntersectionObserver((entries) => {
-      if (entries[0]?.isIntersecting) requestAnimationFrame(() => { fitAddon.fit(); term.focus(); });
+      const visible = !!entries[entries.length - 1]?.isIntersecting;
+      webgl.shown(visible);
+      if (visible) requestAnimationFrame(() => { fitAddon.fit(); term.focus(); });
     });
     intersectionObserver.observe(containerRef.current);
 
@@ -676,6 +686,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
     const containerEl = containerRef.current;
     return () => {
       disposed = true;
+      webgl.stop();
       firstSize?.disconnect();
       resizeObserver.disconnect();
       intersectionObserver.disconnect();
@@ -703,23 +714,9 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
   }, [terminalFontWeight]);
 
   // Live-toggle the WebGL renderer when the user flips the setting without recreating the
-  // terminal. Disposing the addon hands rendering back to the default DOM renderer; loading
-  // a fresh one switches back. Wrapped in try/catch so a runtime failure (driver loss, etc.)
-  // doesn't tear down the surrounding effect.
+  // terminal. Without the addon, rendering is back to the default DOM renderer.
   useEffect(() => {
-    const term = terminalRef.current;
-    if (!term) return;
-    if (webglRendering && !webglAddonRef.current) {
-      try {
-        const addon = new WebglAddon();
-        addon.onContextLoss(() => { addon.dispose(); webglAddonRef.current = null; });
-        term.loadAddon(addon);
-        webglAddonRef.current = addon;
-      } catch (_) {}
-    } else if (!webglRendering && webglAddonRef.current) {
-      webglAddonRef.current.dispose();
-      webglAddonRef.current = null;
-    }
+    webglRef.current?.enable(webglRendering);
   }, [webglRendering]);
 
   // Refit terminal whenever either side panel opens/closes or the shared width changes

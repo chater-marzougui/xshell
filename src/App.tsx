@@ -423,7 +423,12 @@ export default function App() {
       }
     };
 
-    const interval = setInterval(syncTitles, 5000);
+    let running = false;
+    const interval = setInterval(() => {
+      if (running) return;
+      running = true;
+      syncTitles().finally(() => { running = false; });
+    }, 5000);
     return () => clearInterval(interval);
   }, [tabs.length, allProjects]); // Only re-setup when tab count or projects change
 
