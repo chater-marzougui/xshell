@@ -4,6 +4,7 @@ export type KeyAction =
   | { type: "paste" }
   | { type: "copy" }
   | { type: "find" }
+  | { type: "leave" } // for the window system: neither the program nor the page gets it
   | { type: "send"; data: string };
 
 type KeyInput = Pick<KeyboardEvent, "type" | "key" | "ctrlKey" | "shiftKey" | "altKey" | "metaKey">;
@@ -14,6 +15,7 @@ export function keyAction(ev: KeyInput, ctx: { isAgent: boolean; shellId?: strin
   // Terminals encode Shift+Enter as plain Enter. ESC CR (Alt+Enter) is the newline key the agent
   // CLIs share. Shells keep xterm's encoding: they have no such binding.
   if (ctx.isAgent && ev.key === "Enter" && ev.shiftKey && !ev.ctrlKey && !ev.altKey && !ev.metaKey) return { type: "send", data: "\x1b\r" };
+  if (ev.key === "F4" && ev.altKey && !ev.ctrlKey && !ev.metaKey) return { type: "leave" };
   // Full-screen shell programs have their own F3 (htop, mc); agents do not.
   if (ev.key === "F3" && !ev.ctrlKey && !ev.altKey && !ev.metaKey && (ctx.isAgent || !ctx.fullScreen)) return { type: "find" };
   if (!ev.ctrlKey) return null;

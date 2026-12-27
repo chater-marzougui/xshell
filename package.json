@@ -11,7 +11,7 @@
     "test:dev": "tauri dev --config src-tauri/tauri.test.conf.json",
     "test:build": "tauri build --config src-tauri/tauri.test.conf.json",
     "personal:build": "tauri build --no-bundle --config src-tauri/tauri.personal.conf.json",
-    "test": "vitest run"
+    "test": "vitest run --dir src"
   },
   "dependencies": {
     "@excalidraw/excalidraw": "^0.18.1",

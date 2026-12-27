@@ -497,6 +497,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
       const isAgent = (tabRef.current.shellMode || "claude") === "claude";
       const action = keyAction(ev, { isAgent, shellId: tabRef.current.shellId, hasSelection: term.hasSelection(), fullScreen: term.buffer.active.type === "alternate" });
       if (!action) return true;
+      if (action.type === "leave") return false;
       ev.preventDefault();
       switch (action.type) {
         case "zoom": applyFontSize(fontSizeRef.current + action.delta); break;
@@ -525,15 +526,19 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
     // This is the "first render is too small" bug specific to xterm.js + ink CLIs.
     // Gate the first fit on the bundled font being ready too — measuring the cell against a
     // fallback metric and then swapping to JetBrains Mono would resize claude's TUI mid-boot.
+    let disposed = false;
+    let firstSize: ResizeObserver | undefined;
     Promise.all([loadZoom(tabRef.current.id, defaultFontSizeRef.current), ensureMonoFontsLoaded()]).then(([size]) => {
       fontSizeRef.current = size;
       term.options.fontSize = size;
       const el = containerRef.current;
       if (!el) return;
-      const tick = () => {
+      const start = () => {
+        if (disposed) return;
         if (el.offsetWidth > 0 && el.offsetHeight > 0) {
           // One extra rAF lets any pending flex/layout work flush before we measure.
           requestAnimationFrame(() => {
+            if (disposed) return;
             fitAddon.fit();
             spawnBackend(term, fitAddon);
           });
@@ -544,12 +549,18 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
           // moment the host is reparented into a visible slot, so claude gets the right
           // dimensions on first view. Without this, every restored tab waits to spawn
           // until the user clicks it, which makes the launch experience feel sluggish.
-          requestAnimationFrame(() => spawnBackend(term, fitAddon));
+          requestAnimationFrame(() => { if (!disposed) spawnBackend(term, fitAddon); });
         } else {
-          requestAnimationFrame(tick);
+          // Shown for the first time later: the tab has no size until then.
+          firstSize = new ResizeObserver(() => {
+            if (el.offsetWidth === 0 || el.offsetHeight === 0) return;
+            firstSize?.disconnect();
+            start();
+          });
+          firstSize.observe(el);
         }
       };
-      tick();
+      start();
     });
 
     const resizeObserver = new ResizeObserver(() => {
@@ -565,12 +576,12 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
     // Right-click = paste clipboard into terminal (like Windows Terminal / gnome-terminal).
     // Claude Code handles right-click paste itself (it enables mouse reporting, so xterm
     // forwards the click and Claude reads the clipboard — including images). Doing our own
-    // write_terminal too would paste twice, so we only paste manually for raw shells, which
-    // don't paste on right-click on their own. We still preventDefault everywhere to suppress
-    // the browser context menu.
+    // write_terminal too would paste twice, so we stay out while the program watches the mouse.
+    // Shells and the agents that don't (Codex) never see the click. We still preventDefault
+    // everywhere to suppress the browser context menu.
     const onContextMenu = (ev: MouseEvent) => {
       ev.preventDefault();
-      if ((tabRef.current.shellMode || "claude") === "claude") return;
+      if ((tabRef.current.shellMode || "claude") === "claude" && term.modes.mouseTrackingMode !== "none") return;
       pasteFromClipboard();
     };
     containerRef.current.addEventListener("contextmenu", onContextMenu);
@@ -664,6 +675,8 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
 
     const containerEl = containerRef.current;
     return () => {
+      disposed = true;
+      firstSize?.disconnect();
       resizeObserver.disconnect();
       intersectionObserver.disconnect();
       containerEl?.removeEventListener("contextmenu", onContextMenu);
@@ -768,28 +781,34 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
     } catch (_) { setGitCommits([]); }
   }, [tab.projectPath]);
 
+  // Surface a git failure as a thin banner; auto-dismisses so it doesn't linger.
+  const showCheckoutError = useCallback((msg: string) => {
+    if (checkoutErrorTimerRef.current) window.clearTimeout(checkoutErrorTimerRef.current);
+    setCheckoutError(msg);
+    checkoutErrorTimerRef.current = window.setTimeout(() => setCheckoutError(null), 7000);
+  }, []);
   const handleStageFile = useCallback(async (path: string) => {
     if (!tab.projectPath) return;
-    try { await invoke("git_stage", { cwd: tab.projectPath, paths: [path] }); } catch (_) {}
+    try { await invoke("git_stage", { cwd: tab.projectPath, paths: [path] }); } catch (e) { showCheckoutError(String(e)); }
     fetchGitStatus();
   }, [tab.projectPath, fetchGitStatus]);
 
   const handleUnstageFile = useCallback(async (path: string) => {
     if (!tab.projectPath) return;
-    try { await invoke("git_unstage", { cwd: tab.projectPath, paths: [path] }); } catch (_) {}
+    try { await invoke("git_unstage", { cwd: tab.projectPath, paths: [path] }); } catch (e) { showCheckoutError(String(e)); }
     fetchGitStatus();
   }, [tab.projectPath, fetchGitStatus]);
 
   // Bulk stage/unstage — the +/- button on a section header stages (or unstages) every file in it.
   const handleStageAll = useCallback(async (paths: string[]) => {
     if (!tab.projectPath || paths.length === 0) return;
-    try { await invoke("git_stage", { cwd: tab.projectPath, paths }); } catch (_) {}
+    try { await invoke("git_stage", { cwd: tab.projectPath, paths }); } catch (e) { showCheckoutError(String(e)); }
     fetchGitStatus();
   }, [tab.projectPath, fetchGitStatus]);
 
   const handleUnstageAll = useCallback(async (paths: string[]) => {
     if (!tab.projectPath || paths.length === 0) return;
-    try { await invoke("git_unstage", { cwd: tab.projectPath, paths }); } catch (_) {}
+    try { await invoke("git_unstage", { cwd: tab.projectPath, paths }); } catch (e) { showCheckoutError(String(e)); }
     fetchGitStatus();
   }, [tab.projectPath, fetchGitStatus]);
 
@@ -798,16 +817,10 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
   // deletes. Clears the diff selection if it was that file.
   const handleDiscardFile = useCallback(async (path: string, mode: DiffMode) => {
     if (!tab.projectPath) return;
-    try { await invoke("git_discard", { cwd: tab.projectPath, path, mode }); } catch (_) {}
+    try { await invoke("git_discard", { cwd: tab.projectPath, path, mode }); } catch (e) { showCheckoutError(String(e)); }
     fetchGitStatus();
   }, [tab.projectPath, fetchGitStatus]);
 
-  // Surface a checkout failure as a thin banner; auto-dismisses so it doesn't linger.
-  const showCheckoutError = useCallback((msg: string) => {
-    if (checkoutErrorTimerRef.current) window.clearTimeout(checkoutErrorTimerRef.current);
-    setCheckoutError(msg);
-    checkoutErrorTimerRef.current = window.setTimeout(() => setCheckoutError(null), 7000);
-  }, []);
   const dismissCheckoutError = useCallback(() => {
     if (checkoutErrorTimerRef.current) { window.clearTimeout(checkoutErrorTimerRef.current); checkoutErrorTimerRef.current = null; }
     setCheckoutError(null);
@@ -919,7 +932,8 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
       branchNoticeTimerRef.current = window.setTimeout(() => setBranchNotice(null), 6000);
       return;
     }
-    if (!tab.sessionId) return;
+    // The first automatic title of a new chat is no news.
+    if (!tab.sessionId || prevTitle === "New Chat") return;
     if (renameNoticeTimerRef.current) window.clearTimeout(renameNoticeTimerRef.current);
     setRenameNotice({ oldTitle: prevTitle, newTitle: tab.title });
     renameNoticeTimerRef.current = window.setTimeout(() => setRenameNotice(null), 6000);
@@ -1090,31 +1104,34 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
           <span className="terminal-header-path" data-tauri-drag-region>{tab.projectPath}</span>
         ) : null}
       </div>
-      {branchNotice && (
-        <div className="branch-banner">
-          <GitFork size={13} className="branch-banner-icon" />
-          <span className="branch-banner-text">
-            <span className="branch-banner-lead">Session changed — switched from</span>
-            <span className="branch-banner-title">{branchNotice.oldTitle}</span>
-            <span className="branch-banner-lead">to</span>
-            <span className="branch-banner-title">{branchNotice.newTitle}</span>
-          </span>
-          <button className="branch-banner-btn" onClick={dismissBranchNotice} aria-label="Dismiss"><XIcon size={12} /></button>
-        </div>
-      )}
-      {renameNotice && (
-        <div className="branch-banner">
-          <Pencil size={13} className="branch-banner-icon" />
-          <span className="branch-banner-text">
-            <span className="branch-banner-lead">Rename detected — renamed from</span>
-            <span className="branch-banner-title">{renameNotice.oldTitle}</span>
-            <span className="branch-banner-lead">to</span>
-            <span className="branch-banner-title">{renameNotice.newTitle}</span>
-          </span>
-          <button className="branch-banner-btn" onClick={dismissRenameNotice} aria-label="Dismiss"><XIcon size={12} /></button>
-        </div>
-      )}
       <div className="terminal-body">
+        {/* Over the terminal: making room would resize it and have the agent redraw. */}
+        <div className="terminal-notices">
+          {branchNotice && (
+            <div className="branch-banner">
+              <GitFork size={13} className="branch-banner-icon" />
+              <span className="branch-banner-text">
+                <span className="branch-banner-lead">Session changed — switched from</span>
+                <span className="branch-banner-title">{branchNotice.oldTitle}</span>
+                <span className="branch-banner-lead">to</span>
+                <span className="branch-banner-title">{branchNotice.newTitle}</span>
+              </span>
+              <button className="branch-banner-btn" onClick={dismissBranchNotice} aria-label="Dismiss"><XIcon size={12} /></button>
+            </div>
+          )}
+          {renameNotice && (
+            <div className="branch-banner">
+              <Pencil size={13} className="branch-banner-icon" />
+              <span className="branch-banner-text">
+                <span className="branch-banner-lead">Rename detected — renamed from</span>
+                <span className="branch-banner-title">{renameNotice.oldTitle}</span>
+                <span className="branch-banner-lead">to</span>
+                <span className="branch-banner-title">{renameNotice.newTitle}</span>
+              </span>
+              <button className="branch-banner-btn" onClick={dismissRenameNotice} aria-label="Dismiss"><XIcon size={12} /></button>
+            </div>
+          )}
+        </div>
         <div
           className={`terminal-container ${openFiles.active ? "with-viewer" : ""}`}
           ref={containerRef}

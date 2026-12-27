@@ -46,3 +46,8 @@ test("F3 finds in the terminal, except in full-screen programs of a shell (htop,
   expect(keyAction(f3, { ...ctx, isAgent: true, fullScreen: true })).toEqual({ type: "find" });
   expect(keyAction({ ...f3, ctrlKey: true }, ctx)).toBeNull();
 });
+test("Alt+F4 closes the window instead of going to the program", () => {
+  expect(keyAction(key("F4", { altKey: true }), shell)).toEqual({ type: "leave" });
+  expect(keyAction(key("F4"), shell)).toBeNull();
+  expect(keyAction(key("F4", { altKey: true, ctrlKey: true }), shell)).toBeNull();
+});

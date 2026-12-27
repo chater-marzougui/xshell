@@ -38,11 +38,7 @@ pub fn message_text(line: &Value) -> Option<(String, String)> {
             (!parts.is_empty()).then(|| ("assistant".into(), parts.join("\n")))
         }
         // Codex
-        "event_msg" => {
-            let payload = line.get("payload")?;
-            let role = match payload.get("type")?.as_str()? { "user_message" => "user", "agent_message" => "assistant", _ => return None };
-            Some((role.into(), str_at(payload, "message")?))
-        }
+        "event_msg" => crate::codex_message(line.get("payload")?).map(|(role, text)| (role.into(), text)),
         _ => None,
     }
 }
@@ -211,6 +207,14 @@ mod tests {
             json!({"type": "event_msg", "payload": {"type": "agent_message", "message": "Widget renamed"}}),
             json!({"type": "response_item", "payload": {"type": "function_call", "arguments": "widget"}}),
         ]);
+        let said = find(&f, "widget").unwrap();
+        assert_eq!((said.role.as_str(), said.count), ("assistant", 2));
+    }
+
+    #[test]
+    fn reads_the_new_codex_transcripts() {
+        let item = |kind: &str, part: &str, t: &str| json!({"type": "event_msg", "payload": {"type": "item_completed", "item": {"type": kind, "content": [{"type": part, "text": t}]}}});
+        let f = transcript(&[item("UserMessage", "text", "rename the widget"), item("AgentMessage", "Text", "Widget renamed"), item("CommandExecution", "text", "widget")]);
         let said = find(&f, "widget").unwrap();
         assert_eq!((said.role.as_str(), said.count), ("assistant", 2));
     }

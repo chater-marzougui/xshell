@@ -139,6 +139,11 @@ fn user_prompt_text(json: &serde_json::Value) -> Option<String> {
     let text = user_text(json)?;
     let generated = ["<local-command-", "<task-notification>", "<system-reminder>"];
     if generated.iter().any(|tag| text.trim_start().starts_with(tag)) { return None; }
+    // A slash command is stored as tags; show it the way it was typed.
+    let tag = |name: &str| text.split_once(&format!("<{name}>")).and_then(|(_, rest)| rest.split_once(&format!("</{name}>"))).map(|(v, _)| v.trim());
+    if text.trim_start().starts_with("<command-") {
+        if let Some(command) = tag("command-name") { return Some(format!("{command} {}", tag("command-args").unwrap_or_default()).trim_end().to_string()); }
+    }
     Some(text)
 }
 
@@ -505,6 +510,22 @@ fn codex_session_names() -> HashMap<String, String> {
     names
 }
 
+// Role and text of a Codex `event_msg`. Since 0.174 messages arrive as completed items.
+fn codex_message(payload: &serde_json::Value) -> Option<(&'static str, String)> {
+    let text = |v: &serde_json::Value, k: &str| v.get(k).and_then(|t| t.as_str()).map(str::to_string);
+    match payload.get("type")?.as_str()? {
+        "user_message" => Some(("user", text(payload, "message")?)),
+        "agent_message" => Some(("assistant", text(payload, "message")?)),
+        "item_completed" => {
+            let item = payload.get("item")?;
+            let role = match item.get("type")?.as_str()? { "UserMessage" => "user", "AgentMessage" => "assistant", _ => return None };
+            let parts: Vec<String> = item.get("content")?.as_array()?.iter().filter_map(|p| text(p, "text")).collect();
+            Some((role, parts.join("\n")))
+        }
+        _ => None,
+    }
+}
+
 fn parse_codex_session(path: &std::path::Path, names: &HashMap<String, String>) -> Option<SessionInfo> {
     let content = fs::read_to_string(path).ok()?;
 
@@ -542,12 +563,10 @@ fn parse_codex_session(path: &std::path::Path, names: &HashMap<String, String>) 
                 if let Some(m) = payload.get("model").and_then(|v| v.as_str()) { model = m.to_string(); }
             }
             Some("event_msg") => match payload.get("type").and_then(|v| v.as_str()) {
-                Some("user_message") => {
-                    message_count += 1;
-                    if first_user_message.is_empty() {
-                        if let Some(m) = payload.get("message").and_then(|v| v.as_str()) {
-                            first_user_message = m.trim().replace('\n', " ").chars().take(120).collect();
-                        }
+                Some("user_message" | "item_completed") => {
+                    if let Some(("user", m)) = codex_message(payload) {
+                        message_count += 1;
+                        if first_user_message.is_empty() { first_user_message = m.trim().replace('\n', " ").chars().take(120).collect(); }
                     }
                 }
                 Some("token_count") => {
@@ -1310,12 +1329,6 @@ struct ProjectMemories {
     items: Vec<Memory>,
 }
 
-// Encode a filesystem path the same way Claude Code does when naming project dirs:
-// replace any character that isn't alphanumeric / '_' / '-' with '-'.
-fn encode_path_for_claude(path: &str) -> String {
-    path.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '-' }).collect()
-}
-
 // Walk up from the project path to find the git repository root. Returns None if we never
 // encounter a .git entry — in which case Claude uses the project dir itself for memory storage.
 fn find_git_root(start: &std::path::Path) -> Option<PathBuf> {
@@ -1339,7 +1352,7 @@ fn get_project_memories(project_path: String) -> ProjectMemories {
     };
     let pp = std::path::Path::new(&project_path);
     let repo_root = find_git_root(pp).unwrap_or_else(|| pp.to_path_buf());
-    let encoded = encode_path_for_claude(&repo_root.to_string_lossy());
+    let encoded = encode_project_name(&repo_root.to_string_lossy());
     let dir = projects_root.join(&encoded).join("memory");
     let dir_str = dir.to_string_lossy().to_string();
     if !dir.exists() { return ProjectMemories { dir: dir_str, items: vec![] }; }
@@ -1390,6 +1403,11 @@ fn get_home_dir() -> String {
     dirs::home_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
+// Explorer reads its command line its own way: only the path is quoted, and only `\\` separates
+// folders. Anything else opens the Documents folder.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn explorer_select(path: &str) -> String { format!("/select,\"{}\"", path.replace('/', "\\")) }
+
 #[tauri::command]
 fn reveal_in_explorer(path: String) -> Result<(), String> {
     use std::process::Command;
@@ -1402,14 +1420,14 @@ fn reveal_in_explorer(path: String) -> Result<(), String> {
     let mut cmd;
     #[cfg(target_os = "windows")]
     {
+        use std::os::windows::process::CommandExt;
         cmd = Command::new("explorer.exe");
         if is_file {
             // `/select,<path>` opens the parent folder and highlights the file.
-            cmd.arg(format!("/select,{}", path));
+            cmd.raw_arg(explorer_select(&path));
         } else {
-            cmd.arg(&path);
+            cmd.arg(path.replace('/', "\\"));
         }
-        use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
     }
     #[cfg(target_os = "macos")]
@@ -1443,6 +1461,18 @@ pub struct DirItem {
     pub is_dir: bool,
 }
 
+// The address stays one argument of a program, never a shell command line: `&` in a link is
+// ordinary, and `cmd /c start` would run what follows it.
+fn browser_command(url: &str) -> std::process::Command {
+    use std::process::Command;
+    #[cfg(target_os = "windows")]
+    { let mut c = Command::new("rundll32.exe"); c.args(["url.dll,FileProtocolHandler", url]); c }
+    #[cfg(target_os = "macos")]
+    { let mut c = Command::new("open"); c.arg(url); c }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    { let mut c = Command::new("xdg-open"); c.arg(url); c }
+}
+
 #[tauri::command]
 async fn list_dir(path: String) -> Result<Vec<DirItem>, String> {
     let rd = fs::read_dir(&path).map_err(|e| format!("Failed to read {}: {}", path, e))?;
@@ -1464,25 +1494,12 @@ async fn list_dir(path: String) -> Result<Vec<DirItem>, String> {
 
 #[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
-    use std::process::Command;
     // Only http(s) — open_url is invoked from the frontend, and refusing other schemes
     // prevents an attacker-controlled URL from launching an arbitrary local handler.
     if !url.starts_with("http://") && !url.starts_with("https://") {
         return Err("only http(s) urls are allowed".into());
     }
-    let mut cmd;
-    #[cfg(target_os = "windows")]
-    {
-        cmd = Command::new("cmd");
-        // Empty "" arg is the window title slot — without it, `start` treats the URL as the title.
-        cmd.args(["/c", "start", "", &url]);
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
-    }
-    #[cfg(target_os = "macos")]
-    { cmd = Command::new("open"); cmd.arg(&url); }
-    #[cfg(target_os = "linux")]
-    { cmd = Command::new("xdg-open"); cmd.arg(&url); }
+    let mut cmd = browser_command(&url);
     cmd.spawn().map_err(|e| format!("Failed to open url: {}", e))?;
     Ok(())
 }
@@ -1508,7 +1525,9 @@ pub struct GitStatus {
 
 fn parse_porcelain(output: &str) -> GitStatus {
     let mut status = GitStatus { is_repo: true, branch: String::new(), ahead: 0, behind: 0, has_upstream: false, files: vec![] };
-    for line in output.lines() {
+    // `-z`: entries end with NUL and names are never quoted.
+    let mut entries = output.split('\0');
+    while let Some(line) = entries.next() {
         if let Some(rest) = line.strip_prefix("## ") {
             // e.g. "main...origin/main [ahead 1, behind 2]", "main", "HEAD (no branch)"
             let (branch_part, tracking_part) = match rest.find(" [") {
@@ -1530,6 +1549,8 @@ fn parse_porcelain(output: &str) -> GitStatus {
         let unstaged = (bytes[1] as char).to_string();
         let path = line[3..].to_string();
         if path.is_empty() { continue; }
+        // A rename or copy is followed by the name it had before.
+        if matches!(bytes[0], b'R' | b'C') || matches!(bytes[1], b'R' | b'C') { entries.next(); }
         status.files.push(GitFile { path, staged, unstaged });
     }
     status
@@ -1546,7 +1567,7 @@ async fn get_git_status(cwd: String) -> GitStatus {
     // --untracked-files=all: list each untracked file individually instead of collapsing a
     // wholly-untracked directory into one `dir/` entry (which rendered as an empty-named row
     // in the changes tree). Matches what VS Code's source-control view shows.
-    cmd.arg("-c").arg("core.quotePath=false").arg("status").arg("--porcelain=v1").arg("-b").arg("--untracked-files=all").current_dir(&cwd);
+    cmd.arg("-c").arg("core.quotePath=false").arg("status").arg("--porcelain=v1").arg("-z").arg("-b").arg("--untracked-files=all").current_dir(&cwd);
     #[cfg(windows)]
     { use std::os::windows::process::CommandExt; cmd.creation_flags(0x08000000); } // CREATE_NO_WINDOW
     match cmd.output() {
@@ -1609,10 +1630,12 @@ async fn get_git_log(cwd: String, limit: Option<u32>) -> Vec<GitCommit> {
     commits
 }
 
-// Take a path as shown in `git status --porcelain` and return the post-rename path when
-// it's a rename entry ("old -> new"); otherwise the path unchanged.
-fn normalize_git_path(p: &str) -> &str {
-    match p.find(" -> ") { Some(idx) => &p[idx + 4..], None => p }
+// For commands that take file names: without this, git reads `[ab].txt` as a pattern that also
+// matches a.txt.
+fn git_files_cmd(cwd: &str) -> std::process::Command {
+    let mut cmd = git_cmd(cwd);
+    cmd.arg("--literal-pathspecs");
+    cmd
 }
 
 // Unified diff for a single changed file, for the git panel's Diff tab. Mode-specific so a file
@@ -1631,9 +1654,9 @@ async fn get_git_root(cwd: String) -> String {
 
 #[tauri::command]
 async fn git_diff(cwd: String, path: String, mode: String) -> Result<String, String> {
-    let p = normalize_git_path(&path).to_string();
+    let p = path;
     let root = git_root(&cwd);
-    let mut cmd = git_cmd(&root);
+    let mut cmd = git_files_cmd(&root);
     // User settings must not change the format: single hunks are fed back to `git apply`.
     cmd.args(["-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false", "diff", "--no-ext-diff", "--no-textconv", "--no-color"]);
     if mode == "untracked" {
@@ -1655,9 +1678,9 @@ async fn git_diff(cwd: String, path: String, mode: String) -> Result<String, Str
 #[tauri::command]
 fn git_stage(cwd: String, paths: Vec<String>) -> Result<(), String> {
     if paths.is_empty() { return Ok(()); }
-    let mut cmd = git_cmd(&git_root(&cwd)); // root-relative paths from status; run from the top-level
+    let mut cmd = git_files_cmd(&git_root(&cwd)); // root-relative paths from status; run from the top-level
     cmd.arg("add").arg("--");
-    for p in &paths { cmd.arg(normalize_git_path(p)); }
+    cmd.args(&paths);
     let out = cmd.output().map_err(|e| format!("git add failed: {}", e))?;
     if !out.status.success() { return Err(String::from_utf8_lossy(&out.stderr).to_string()); }
     Ok(())
@@ -1746,9 +1769,9 @@ fn detect_session_branch(cwd: String, current_session_id: String, known_session_
 #[tauri::command]
 fn git_unstage(cwd: String, paths: Vec<String>) -> Result<(), String> {
     if paths.is_empty() { return Ok(()); }
-    let mut cmd = git_cmd(&git_root(&cwd)); // root-relative paths from status; run from the top-level
+    let mut cmd = git_files_cmd(&git_root(&cwd)); // root-relative paths from status; run from the top-level
     cmd.arg("reset").arg("HEAD").arg("--");
-    for p in &paths { cmd.arg(normalize_git_path(p)); }
+    cmd.args(&paths);
     let out = cmd.output().map_err(|e| format!("git reset failed: {}", e))?;
     // `git reset HEAD` exits non-zero when the repo has no commits yet; surface as success
     // with whatever it wrote, because the state change is still effective for staged files.
@@ -1770,12 +1793,15 @@ fn git_unstage(cwd: String, paths: Vec<String>) -> Result<(), String> {
 #[tauri::command]
 async fn git_discard(cwd: String, path: String, mode: String) -> Result<(), String> {
     let root = git_root(&cwd);
-    let p = normalize_git_path(&path).to_string();
+    let p = path;
     if mode == "untracked" {
         let full = std::path::Path::new(&root).join(&p);
         return fs::remove_file(&full).map_err(|e| format!("Failed to delete {}: {}", p, e));
     }
-    let mut cmd = git_cmd(&root);
+    // A new file has no earlier version to return to. Unstaging it loses nothing.
+    let in_head = git_cmd(&root).args(["cat-file", "-e", &format!("HEAD:{p}")]).output().map_or(false, |o| o.status.success());
+    if mode == "staged" && !in_head { return git_unstage(cwd, vec![p]); }
+    let mut cmd = git_files_cmd(&root);
     cmd.arg("checkout");
     if mode == "staged" { cmd.arg("HEAD"); } // staged: revert index + worktree to HEAD
     // unstaged (no ref): restore the working tree from the index, leaving staged changes intact
@@ -2040,6 +2066,9 @@ fn spawn_terminal(app: tauri::AppHandle, state: State<'_, AppState>, id: String,
     if mode != "raw" && agent_bin == "claude" && force_sync_output.unwrap_or(true) {
         cmd.env("CLAUDE_CODE_FORCE_SYNC_OUTPUT", "1");
     }
+    // Set when xshell itself was started from a Claude session: Claude would take the tabs for its
+    // own subprocesses and not save their transcripts.
+    for key in ["CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_ENTRYPOINT"] { cmd.env_remove(key); }
     for (key, value) in opencode_status_env(&app) { cmd.env(key, value); }
     // Empty cwd → fall back to the user's home directory (raw shells launched from home view).
     let effective_cwd = if cwd.is_empty() {
@@ -3086,6 +3115,21 @@ fn antigravity_conversation_names() -> HashMap<String, String> {
     names
 }
 
+// %20 and the like. Accented letters are several bytes, so the bytes are joined before reading them.
+fn percent_decode(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = bytes.get(i + 1..i + 3).filter(|h| bytes[i] == b'%' && h.iter().all(u8::is_ascii_hexdigit));
+        match hex.and_then(|h| u8::from_str_radix(std::str::from_utf8(h).ok()?, 16).ok()) {
+            Some(v) => { out.push(v); i += 3; }
+            None => { out.push(bytes[i]); i += 1; }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 fn parse_antigravity_conversation(path: &std::path::Path, names: &HashMap<String, String>) -> Option<SessionInfo> {
     let id = path.file_stem()?.to_string_lossy().into_owned();
     let conn = rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
@@ -3095,16 +3139,7 @@ fn parse_antigravity_conversation(path: &std::path::Path, names: &HashMap<String
     let cwd = printable_runs(&meta, 8).iter().find_map(|run| {
         let start = run.find("file:///")?;
         let raw = &run[start + "file:///".len()..];
-        // Minimal percent-decoding (paths with spaces arrive as %20).
-        let mut decoded = String::with_capacity(raw.len());
-        let bytes = raw.as_bytes();
-        let mut i = 0;
-        while i < bytes.len() {
-            if bytes[i] == b'%' && i + 2 < bytes.len() {
-                if let Ok(v) = u8::from_str_radix(&raw[i + 1..i + 3], 16) { decoded.push(v as char); i += 3; continue; }
-            }
-            decoded.push(bytes[i] as char); i += 1;
-        }
+        let decoded = percent_decode(raw);
         Some(if cfg!(windows) { decoded.replace('/', "\\") } else { format!("/{}", decoded) })
     })?;
 
@@ -3405,5 +3440,99 @@ mod tests {
         ] {
             assert_eq!(user_prompt_text(&line), None, "{line}");
         }
+    }
+
+    fn git_repo() -> (tempfile::TempDir, String) {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().to_string_lossy().into_owned();
+        for args in [&["init", "-q"][..], &["config", "user.name", "t"], &["config", "user.email", "t@example.com"], &["config", "core.autocrlf", "false"]] { run_git(&root, args); }
+        for f in ["a b.txt", "a.txt", "[ab].txt", "old.txt"] { fs::write(t.path().join(f), "1\n").unwrap(); }
+        run_git(&root, &["add", "-A"]);
+        run_git(&root, &["commit", "-qm", "i"]);
+        (t, root)
+    }
+    fn run_git(root: &str, args: &[&str]) {
+        let out = git_cmd(root).args(args).output().unwrap();
+        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    }
+    fn wait<F: std::future::Future>(f: F) -> F::Output { tauri::async_runtime::block_on(f) }
+    fn status(root: &str) -> Vec<String> {
+        wait(get_git_status(root.into())).files.into_iter().map(|f| format!("{}{} {}", f.staged, f.unstaged, f.path)).collect()
+    }
+
+    #[test]
+    fn files_with_spaces_can_be_shown_kept_and_discarded() {
+        let (t, root) = git_repo();
+        fs::write(t.path().join("a b.txt"), "2\n").unwrap();
+        fs::write(t.path().join("new é file.txt"), "n\n").unwrap();
+        assert_eq!(status(&root), [" M a b.txt", "?? new é file.txt"]);
+        assert!(wait(git_diff(root.clone(), "a b.txt".into(), "unstaged".into())).unwrap().contains("+2"));
+        git_stage(root.clone(), vec!["a b.txt".into()]).unwrap();
+        assert_eq!(status(&root)[0], "M  a b.txt");
+        git_unstage(root.clone(), vec!["a b.txt".into()]).unwrap();
+        wait(git_discard(root.clone(), "a b.txt".into(), "unstaged".into())).unwrap();
+        assert_eq!(status(&root), ["?? new é file.txt"]);
+    }
+
+    #[test]
+    fn discarding_one_file_never_touches_another() {
+        let (t, root) = git_repo();
+        for f in ["a.txt", "[ab].txt"] { fs::write(t.path().join(f), "mine\n").unwrap(); }
+        wait(git_discard(root.clone(), "[ab].txt".into(), "unstaged".into())).unwrap();
+        assert_eq!(status(&root), [" M a.txt"]);
+    }
+
+    #[test]
+    fn a_renamed_file_goes_by_its_new_name() {
+        let (_t, root) = git_repo();
+        run_git(&root, &["mv", "old.txt", "new name.txt"]);
+        assert_eq!(status(&root), ["R  new name.txt"]);
+    }
+
+    #[test]
+    fn discarding_a_staged_new_file_keeps_its_content() {
+        let (t, root) = git_repo();
+        fs::write(t.path().join("n.txt"), "n\n").unwrap();
+        run_git(&root, &["add", "n.txt"]);
+        wait(git_discard(root.clone(), "n.txt".into(), "staged".into())).unwrap();
+        assert_eq!(status(&root), ["?? n.txt"]);
+    }
+
+    #[test]
+    fn links_are_passed_on_whole_and_never_through_a_shell() {
+        let url = "https://x.test/?a=1&b=2|c^d%PATH%";
+        let cmd = browser_command(url);
+        let program = cmd.get_program().to_string_lossy().to_lowercase();
+        assert!(!["cmd", "cmd.exe", "powershell", "sh"].contains(&program.as_str()), "{program}");
+        assert_eq!(cmd.get_args().last().unwrap(), url);
+    }
+
+    #[test]
+    fn paths_with_spaces_are_quoted_for_explorer() {
+        assert_eq!(explorer_select("C:/my dir/a,b.txt"), r#"/select,"C:\my dir\a,b.txt""#);
+    }
+
+    #[test]
+    fn slash_commands_are_readable_titles() {
+        let c = "<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>src/a.ts</command-args>";
+        assert_eq!(user_prompt_text(&json!({"message": {"content": c}})).as_deref(), Some("/review src/a.ts"));
+        assert_eq!(user_prompt_text(&json!({"message": {"content": "<command-name>/clear</command-name>"}})).as_deref(), Some("/clear"));
+    }
+
+    #[test]
+    fn new_codex_sessions_have_a_title_and_a_count() {
+        let t = tempfile::NamedTempFile::new().unwrap();
+        fs::write(t.path(), [
+            json!({"timestamp": "2026-12-27T10:00:00Z", "type": "session_meta", "payload": {"id": "abcdef123", "cwd": "/p"}}),
+            json!({"type": "event_msg", "payload": {"type": "item_completed", "item": {"type": "UserMessage", "content": [{"type": "text", "text": "hello there"}]}}}),
+            json!({"type": "event_msg", "payload": {"type": "item_completed", "item": {"type": "AgentMessage", "content": [{"type": "Text", "text": "hi"}]}}}),
+        ].iter().map(|l| format!("{l}\n")).collect::<String>()).unwrap();
+        let s = parse_codex_session(t.path(), &HashMap::new()).unwrap();
+        assert_eq!((s.title.as_str(), s.message_count), ("hello there", 1));
+    }
+
+    #[test]
+    fn file_addresses_keep_their_accents() {
+        assert_eq!(percent_decode("C:/Users/Ren%C3%A9e/été%20%zz"), "C:/Users/Renée/été %zz");
     }
 }
