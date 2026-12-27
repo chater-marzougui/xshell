@@ -14,11 +14,14 @@ import { QuickActionsDialog } from "./QuickActionsDialog";
 import { ClaudeChatIcon } from "./ClaudeChatIcon";
 import { useProjectImage } from "../hooks/useProjectImage";
 import { groupStatus, type TabStatus } from "../lib/tabStatus";
+import { FLAME, spriteSheet } from "../lib/pixelArt";
 
 const STATUS_LABEL: Record<TabStatus, string> = { working: "Working", waiting: "Needs your attention", done: "Finished" };
 
+const FLAME_SHEET = spriteSheet(FLAME.frames, FLAME.colors);
+
 function StatusDot({ status }: { status?: TabStatus }) {
-  return status ? <span className={`tab-status tab-status-${status}`} role="status" aria-label={STATUS_LABEL[status]} title={STATUS_LABEL[status]} /> : null;
+  return status ? <span className={`tab-status tab-status-${status}`} role="status" aria-label={STATUS_LABEL[status]} title={STATUS_LABEL[status]}>{status === "working" && <img src={FLAME_SHEET} alt="" draggable={false} />}</span> : null;
 }
 
 function tabInitials(name: string): string {
