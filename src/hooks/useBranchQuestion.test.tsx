@@ -10,7 +10,7 @@ afterEach(() => { document.body.innerHTML = ""; });
 function mount() {
   const switchTo = vi.fn(), answered = vi.fn(), blocking = vi.fn(() => true);
   window.confirm = blocking;
-  let ask!: (branch: string) => void;
+  let ask!: (branch: string, folder: string) => void;
   function Probe() {
     const q = useBranchQuestion(switchTo, answered);
     ask = q.ask;
@@ -20,7 +20,7 @@ function mount() {
   act(() => root.render(<Probe />));
   const dialog = () => document.querySelector('[role="alertdialog"]');
   const click = (text: string) => act(() => { [...document.querySelectorAll("button")].find(b => b.textContent === text)!.click(); });
-  return { switchTo, answered, blocking, ask: (b: string) => act(() => ask(b)), dialog, click };
+  return { switchTo, answered, blocking, ask: (b: string) => act(() => ask(b, "C:\\p\\one")), dialog, click };
 }
 
 test("asks on the page, without blocking it, and switches on yes", () => {
@@ -32,7 +32,7 @@ test("asks on the page, without blocking it, and switches on yes", () => {
   expect(q.dialog()!.textContent).toContain("You have uncommitted changes.");
   expect(q.switchTo).not.toHaveBeenCalled();
   q.click("Switch");
-  expect(q.switchTo.mock.calls).toEqual([["feat/x"]]);
+  expect(q.switchTo.mock.calls).toEqual([["feat/x", "C:\\p\\one"]]);
   expect(q.answered).toHaveBeenCalledTimes(1);
   expect(q.dialog()).toBeNull();
 });

@@ -856,11 +856,11 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
   }, []);
 
   // Switch to `branch`. On failure we surface git's stderr verbatim.
-  const switchBranch = useCallback(async (branch: string) => {
-    if (!gitCwd || checkoutInFlight) return;
+  const switchBranch = useCallback(async (branch: string, folder: string) => {
+    if (checkoutInFlight) return;
     setCheckoutInFlight(true);
     try {
-      await invoke("git_checkout", { cwd: gitCwd, branch });
+      await invoke("git_checkout", { cwd: folder, branch });
       dismissCheckoutError();
       setBranchDropdown(null);
       // Refresh status immediately so the chip updates without waiting for the 3s tick.
@@ -870,16 +870,16 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
     } finally {
       setCheckoutInFlight(false);
     }
-  }, [gitCwd, checkoutInFlight, fetchGitStatus, showCheckoutError, dismissCheckoutError]);
+  }, [checkoutInFlight, fetchGitStatus, showCheckoutError, dismissCheckoutError]);
 
   // When the working tree is dirty we ask up front — git itself may still allow the switch
   // (non-conflicting changes), but the user wanted the typical safety prompt.
   const branchQuestion = useBranchQuestion(switchBranch, () => terminalRef.current?.focus());
   const handleCheckout = (branch: string) => {
     if (!gitCwd || checkoutInFlight) return;
-    if (!gitStatus?.files.length) { switchBranch(branch); return; }
+    if (!gitStatus?.files.length) { switchBranch(branch, gitCwd); return; }
     setBranchDropdown(null);
-    branchQuestion.ask(branch);
+    branchQuestion.ask(branch, gitCwd);
   };
 
   // Seed the known-ids set once per tab-session attachment. Any jsonl present now is
