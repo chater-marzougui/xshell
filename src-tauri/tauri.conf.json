@@ -44,9 +44,7 @@
   "plugins": {
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDI1OUMwNjYzMjJFOEFCMkYKUldRdnErZ2lZd2FjSlkyTmliN3ZtYm81VmY1elA1YjBUeXp6NDFwRkszVmJEWmxPYmNJMk1ROG8K",
-      "endpoints": [
-        "https://github.com/xshell-sh/xshell/releases/latest/download/latest.json"
-      ],
+      "endpoints": [],
       "windows": {
         "installMode": "passive"
       }

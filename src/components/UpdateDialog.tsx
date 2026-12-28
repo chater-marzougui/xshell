@@ -40,7 +40,7 @@ export function UpdateDialog({ info, onDismiss }: Props) {
           <div className="upd-summary">
             xshell <strong>{info.latestVersion}</strong> is available — you're on <strong>{info.currentVersion}</strong>.
           </div>
-          <div className="upd-install">Click Install to download and apply the update; xshell will restart automatically.</div>
+          <div className="upd-install">{info.update ? "Click Install to download and apply the update; xshell will restart automatically." : "Download it and install it over this one."}</div>
           {installer.error && (
             <div className="settings-install-error upd-install-error">
               <AlertTriangle size={12} />
@@ -62,13 +62,13 @@ export function UpdateDialog({ info, onDismiss }: Props) {
         </div>
         <div className="upd-foot">
           <div className="upd-foot-spacer" />
-          <button className="btn btn-primary" onClick={installer.run} disabled={busy || !info.update}>
+          {info.update && <button className="btn btn-primary" onClick={installer.run} disabled={busy}>
             {btnLabel}
-          </button>
+          </button>}
           <button className="btn btn-ghost" onClick={onDismiss}>Dismiss</button>
           {info.releaseUrl && (
             <button className="btn btn-ghost" onClick={() => { invoke("open_url", { url: info.releaseUrl! }).catch(() => {}); }}>
-              <ExternalLink size={11} /> View release
+              <ExternalLink size={11} /> {info.update ? "View release" : "Open download page"}
             </button>
           )}
         </div>

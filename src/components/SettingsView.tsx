@@ -491,11 +491,11 @@ export function SettingsView({ theme, onSetTheme, defaultAgent, onSetDefaultAgen
 
           {active === "about" && (
             <>
-            <Section title="Version" description="xshell ships via GitHub Releases. The check below queries GitHub for the latest tagged release.">
-              <SettingRow title="Installed version" description="The version of xshell currently running. Comes from the bundled tauri.conf.json — restart the app after updating.">
+            <Section title="Version" description="New versions are published on GitHub.">
+              <SettingRow title="Installed version" description="The version of xshell currently running.">
                 <span className="settings-version-current">{updateInfo.currentVersion || "—"}</span>
               </SettingRow>
-              <SettingRow title="Latest release" description={updateInfo.error ? `Couldn't reach GitHub: ${updateInfo.error}` : updateInfo.loading ? "Checking GitHub Releases…" : updateInfo.publishedAt ? `Published ${new Date(updateInfo.publishedAt).toLocaleDateString()}` : "Latest tagged release on GitHub."}>
+              <SettingRow title="Latest release" description={updateInfo.error ? `Couldn't reach GitHub: ${updateInfo.error}` : updateInfo.loading ? "Checking GitHub Releases…" : updateInfo.publishedAt ? `Published ${new Date(updateInfo.publishedAt).toLocaleDateString()}` : "There is no release on GitHub yet."}>
                 <div className="settings-version-row">
                   {updateInfo.loading ? (
                     <span className="settings-version-muted">Checking…</span>
@@ -515,17 +515,17 @@ export function SettingsView({ theme, onSetTheme, defaultAgent, onSetDefaultAgen
                 </div>
               </SettingRow>
               {updateInfo.updateAvailable && (
-                <SettingRow title="Update" description="Download and install the new version in place. xshell restarts automatically when the install finishes.">
+                <SettingRow title="Update" description={updateInfo.update ? "Download and install the new version in place. xshell restarts automatically when the install finishes." : "Download the new version and install it over this one."}>
                   <div className="settings-update-col">
                     <div className="settings-version-row">
-                      <button className="btn btn-primary settings-action-btn" onClick={installer.run} disabled={installer.state !== "idle" || !updateInfo.update}>
+                      {updateInfo.update && <button className="btn btn-primary settings-action-btn" onClick={installer.run} disabled={installer.state !== "idle"}>
                         {installer.state === "downloading" ? <><Loader2 size={11} className="settings-spin" /> Downloading{installer.progress != null ? ` ${Math.round(installer.progress * 100)}%` : "…"}</> :
                          installer.state === "installing"  ? <><Loader2 size={11} className="settings-spin" /> Installing…</> :
                          installer.state === "restarting"  ? <><Loader2 size={11} className="settings-spin" /> Restarting…</> :
                                                              <><Download size={11} /> Install update</>}
-                      </button>
+                      </button>}
                       {updateInfo.releaseUrl && (
-                        <button className="btn btn-ghost settings-action-btn" onClick={() => invoke("open_url", { url: updateInfo.releaseUrl! }).catch(() => {})}><ExternalLink size={11} /> View release</button>
+                        <button className="btn btn-ghost settings-action-btn" onClick={() => invoke("open_url", { url: updateInfo.releaseUrl! }).catch(() => {})}><ExternalLink size={11} /> {updateInfo.update ? "View release" : "Open download page"}</button>
                       )}
                     </div>
                     {installer.progress != null && installer.state !== "idle" && !installer.error && (
