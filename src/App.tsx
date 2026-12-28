@@ -3,6 +3,7 @@ import { useLeftovers } from "./hooks/useLeftovers";
 import type { LeftoverMode } from "./lib/leftovers";
 import { followSession, nameTab, tabName } from "./lib/tabNames";
 import { baseName, closeQuestion } from "./lib/closing";
+import { onPreviewFocus, pressInPreview, type FrameKey } from "./lib/previewFrame";
 import { dropTab, unsaved } from "./lib/drafts";
 import { useDiscardQuestion } from "./hooks/useDiscardQuestion";
 import { useNoReload } from "./hooks/useNoReload";
@@ -934,8 +935,7 @@ export default function App() {
   // to a group, mark that leaf as the focused one. We do this at the document level so
   // xterm's own internal event handlers can't shadow it.
   useEffect(() => {
-    const onDown = (e: PointerEvent) => {
-      const tgt = e.target as HTMLElement | null;
+    const activatePane = (tgt: HTMLElement | null) => {
       if (!tgt) return;
       const pane = tgt.closest("[data-group-leaf]") as HTMLElement | null;
       if (!pane) return;
@@ -945,8 +945,15 @@ export default function App() {
       if (!tab?.groupId) return;
       setActiveLeafByGroup(prev => (prev[tab.groupId!] === leafId ? prev : { ...prev, [tab.groupId!]: leafId }));
     };
+    const onDown = (e: PointerEvent) => activatePane(e.target as HTMLElement | null);
     document.addEventListener("pointerdown", onDown, true);
-    return () => document.removeEventListener("pointerdown", onDown, true);
+    const stop = onPreviewFocus(activatePane);
+    return () => { document.removeEventListener("pointerdown", onDown, true); stop(); };
+  }, []);
+
+  useEffect(() => {
+    const unlisten = listen<FrameKey>("frame-key", ({ payload }) => pressInPreview(payload));
+    return () => { unlisten.then(stop => stop()); };
   }, []);
 
   // Tabs on screen right now: the active one, or every pane of the active group.

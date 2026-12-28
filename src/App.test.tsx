@@ -6,9 +6,10 @@ import App from "./App";
 import { dropTab, getDraft, setDraft, unsaved } from "./lib/drafts";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
-const shown = vi.hoisted(() => ({ bar: null as any, settings: {} as Record<string, unknown>, close: null as any, destroy: vi.fn(async () => {}) }));
+(window as any).happyDOM.settings.enableIframePageLoading = true;
+const shown = vi.hoisted(() => ({ bar: null as any, settings: {} as Record<string, unknown>, close: null as any, events: {} as Record<string, (e: { payload: any }) => void>, destroy: vi.fn(async () => {}) }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async (c: string) => /^(list|get_all|get_sessions)/.test(c) ? [] : {}), Channel: class {} }));
-vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: async (name: string, fn: any) => { shown.events[name] = fn; return () => {}; } }));
 vi.mock("@tauri-apps/api/webview", () => ({ getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }) }));
 vi.mock("@tauri-apps/api/window", () => ({ UserAttentionType: {}, getCurrentWindow: () => new Proxy({}, { get: (_, name) => name === "onCloseRequested" ? async (fn: unknown) => { shown.close = fn; return () => {}; } : name === "destroy" ? shown.destroy : async () => {} }) }));
 vi.mock("@tauri-apps/plugin-store", () => ({ load: async () => ({ get: async (key: string) => shown.settings[key], set: async () => {} }) }));
@@ -102,4 +103,33 @@ test("closing the window names the unsaved files, also when it does not ask abou
   act(() => dropTab("a"));
   await closeWindow();
   expect(shown.destroy).toHaveBeenCalledTimes(1);
+});
+
+const preview = (id: string) => {
+  const body = document.querySelector(`[data-terminal-slot=${id}]`)!.appendChild(document.createElement("div"));
+  body.className = "file-body";
+  body.innerHTML = '<div class="file-frame"><iframe></iframe></div>';
+  return body.querySelector("iframe")!;
+};
+
+test("a click in a preview makes its pane the active one", async () => {
+  await act(async () => shown.bar.onSelectTab("g1"));
+  const active = () => document.querySelector(".group-pane-active")!.getAttribute("data-group-leaf");
+  expect(active()).toBe("g1");
+  // The browser gives a clicked frame the focus without an event for the page.
+  const frame = preview("g2");
+  const focused = vi.spyOn(document, "activeElement", "get").mockReturnValue(frame);
+  window.dispatchEvent(new Event("blur"));
+  await settle();
+  focused.mockRestore();
+  expect(active()).toBe("g2");
+});
+
+test("keys that Rust saw in a preview are pressed in the page", async () => {
+  preview("a").focus();
+  const heard = vi.fn((e: KeyboardEvent) => e.key);
+  window.addEventListener("keydown", heard);
+  shown.events["frame-key"]({ payload: { vk: 0x4b, char: "k", ctrl: true, shift: false, alt: false, meta: false, repeat: false } });
+  window.removeEventListener("keydown", heard);
+  expect(heard.mock.results.map(r => r.value)).toEqual(["k"]);
 });

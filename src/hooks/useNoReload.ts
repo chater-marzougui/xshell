@@ -6,7 +6,7 @@ let leaving = false;
 export const allowUnload = (on: boolean) => { leaving = on; };
 
 // Drafts live in the page, so a reload would lose them. F5 and Ctrl+R do nothing; a reload from inside
-// a frame or the browser's menu sends no key here, and there the browser asks.
+// a frame or the browser's menu can't be stopped here, and there the browser asks.
 export function useNoReload() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

@@ -14,6 +14,8 @@ mod awake;
 mod close_guard;
 mod commit;
 mod editors;
+#[cfg(windows)]
+mod frame_keys;
 mod history;
 mod hunks;
 mod leftovers;
@@ -3439,10 +3441,12 @@ pub fn run() {
                 .first()
                 .ok_or("tauri.conf.json defines no window")?
                 .clone();
-            tauri::WebviewWindowBuilder::from_config(app.handle(), &main)?
+            let _window = tauri::WebviewWindowBuilder::from_config(app.handle(), &main)?
                 .enable_clipboard_access()
                 .on_navigation(|url| preview::stays_in_app(url, tauri::is_dev()))
                 .build()?;
+            #[cfg(windows)]
+            frame_keys::report(&_window);
             // Left by agents that were killed; their process ids may be reused.
             for f in live_dir(app.handle()).and_then(|d| fs::read_dir(d).ok()).into_iter().flatten().flatten() {
                 if f.path().extension().map_or(false, |e| e == "json") { let _ = fs::remove_file(f.path()); }
