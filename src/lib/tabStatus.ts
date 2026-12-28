@@ -1,3 +1,4 @@
+import { tabName } from "./tabNames";
 import { AGENTS } from "../agents";
 import type { Tab } from "../types";
 
@@ -65,5 +66,5 @@ export function newAlerts(prev: Record<string, TabStatus>, next: Record<string, 
 
 export function alertText(tab: Tab, status: TabStatus): { title: string; body: string } {
   const who = tab.shellMode === "raw" ? "The terminal" : AGENTS[tab.agent || "claude"].label;
-  return { title: tab.title, body: `${who} ${status === "done" ? "finished" : "needs you"}${tab.projectName ? ` in ${tab.projectName}` : ""}` };
+  return { title: tabName(tab), body: `${who} ${status === "done" ? "finished" : "needs you"}${tab.projectName ? ` in ${tab.projectName}` : ""}` };
 }

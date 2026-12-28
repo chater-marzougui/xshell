@@ -15,6 +15,8 @@ import { ClaudeChatIcon } from "./ClaudeChatIcon";
 import { useProjectImage } from "../hooks/useProjectImage";
 import { groupStatus, type TabStatus } from "../lib/tabStatus";
 import { SPRITES, spriteSheet } from "../lib/pixelArt";
+import { tabLabels } from "../lib/tabNames";
+import { useTabShortcuts } from "../hooks/useTabShortcuts";
 
 const STATUS_LABEL: Record<TabStatus, string> = { working: "Working", waiting: "Needs your attention", done: "Finished" };
 
@@ -25,6 +27,19 @@ const SPRITE_PIXEL = 2;
 function WorkingSprite() {
   const [{ src, width }] = useState(() => WORKING_SHEETS[Math.floor(Math.random() * WORKING_SHEETS.length)]);
   return <span className="tab-sprite" style={{ width: width * SPRITE_PIXEL }}><img src={src} alt="" draggable={false} /></span>;
+}
+
+// Enter or clicking elsewhere keeps the name, Escape drops it.
+function RenameInput({ name, onDone }: { name: string; onDone: (name: string | null) => void }) {
+  const [draft, setDraft] = useState(name);
+  const done = useRef(false);
+  const finish = (result: string | null) => { if (!done.current) { done.current = true; onDone(result); } };
+  return (
+    <input autoFocus className="tab-group-rename-input" aria-label="Tab name" value={draft} placeholder="Automatic title"
+      onFocus={(e) => e.target.select()} onChange={(e) => setDraft(e.target.value)} onBlur={() => finish(draft)}
+      onKeyDown={(e) => { if (e.nativeEvent.isComposing) return; if (e.key === "Enter") finish(draft); else if (e.key === "Escape") finish(null); }}
+      onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} />
+  );
 }
 
 function StatusDot({ status }: { status?: TabStatus }) {
@@ -79,6 +94,7 @@ interface TabBarProps {
   onOpenSession: (session: SessionInfo, project: ProjectInfo) => void;
   onNewShell: (project: ProjectInfo | null, shellId: string, shellName: string) => void;
   onRenameGroup: (groupId: string, name: string) => void;
+  onRenameTab: (id: string, name: string, shown: string) => void;
   onGoHome: () => void;
   onOpenSettings: () => void;
   onToggleSidebar: () => void;
@@ -221,7 +237,7 @@ function TabTooltip({ text, rect }: { text: string; rect: DOMRect }) {
   return <div className="tab-tooltip" ref={ref} style={style}>{text}</div>;
 }
 
-export function TabBar({ leftovers, tabStatus, tabs, entries, closingTabIds, activeTabId, selectedProject, hoveredProjectPath, linkedProjectPath, activeTabProject, openSessionIds, projectIcons, pinnedProjects, sidebarCollapsed, defaultShell, installedAgents, updateAvailable, onExpandSidebar, onSelectTab, onCloseTab, onReorderTabs, onNewChat, onNewChatInActive, onNewShellInContext, onOpenSession, onNewShell, onRenameGroup, onGoHome, onOpenSettings, onToggleSidebar }: TabBarProps) {
+export function TabBar({ onRenameTab, leftovers, tabStatus, tabs, entries, closingTabIds, activeTabId, selectedProject, hoveredProjectPath, linkedProjectPath, activeTabProject, openSessionIds, projectIcons, pinnedProjects, sidebarCollapsed, defaultShell, installedAgents, updateAvailable, onExpandSidebar, onSelectTab, onCloseTab, onReorderTabs, onNewChat, onNewChatInActive, onNewShellInContext, onOpenSession, onNewShell, onRenameGroup, onGoHome, onOpenSettings, onToggleSidebar }: TabBarProps) {
   const appWindow = getCurrentWindow();
   const highlightPath = hoveredProjectPath || linkedProjectPath || selectedProject?.path || null;
   const [dropdown, setDropdown] = useState<{ rect: DOMRect; el: HTMLElement } | null>(null);
@@ -244,15 +260,15 @@ export function TabBar({ leftovers, tabStatus, tabs, entries, closingTabIds, act
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [isMac]);
-  const [renamingGroupId, setRenamingGroupId] = useState<string | null>(null);
-  const [renameDraft, setRenameDraft] = useState("");
-  const commitRename = () => {
-    if (renamingGroupId) {
-      const trimmed = renameDraft.trim();
-      if (trimmed) onRenameGroup(renamingGroupId, trimmed);
-    }
-    setRenamingGroupId(null);
-  };
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const startRename = (id: string) => { setRenamingId(id); setTooltip(null); };
+  // Back to typing in the terminal.
+  const focusTerminal = () => requestAnimationFrame(() => {
+    if (document.activeElement !== document.body) return;
+    [...document.querySelectorAll<HTMLElement>(".work-area .xterm-helper-textarea")].find(e => e.offsetParent)?.focus();
+  });
+  const showSlots = useTabShortcuts(entries.map(e => e.id), onSelectTab, isMac);
+  const slotNumber = (i: number) => showSlots && i < 9 ? <span className="tab-slot">{i + 1}</span> : null;
   const scrollRef = useRef<HTMLDivElement>(null);
   const [overflow, setOverflow] = useState({ left: false, right: false });
 
@@ -347,22 +363,22 @@ export function TabBar({ leftovers, tabStatus, tabs, entries, closingTabIds, act
               const leafCount = collectLeafIds(g.layout).length;
               const isActive = g.id === activeTabId;
               const tooltipText = `${g.name} — ${leafCount} pane${leafCount === 1 ? "" : "s"}`;
-              const isRenaming = renamingGroupId === g.id;
-              const startRename = () => { setRenamingGroupId(g.id); setRenameDraft(g.name); setTooltip(null); };
+              const isRenaming = renamingId === g.id;
               return (
-                <div key={g.id} data-idx={i} className={`tab-item tab-group-item ${isActive ? "active" : ""} ${isDragging ? "tab-dragging" : ""}`} onPointerDown={(e) => onEntryPointerDown(e, i)} onClick={() => { if (!isRenaming) onSelectTab(g.id); }} onDoubleClick={startRename} onContextMenu={(e) => { e.preventDefault(); startRename(); }} onMouseEnter={(e) => { if (!isRenaming) setTooltip({ text: tooltipText, rect: e.currentTarget.getBoundingClientRect() }); }} onMouseLeave={() => setTooltip(null)}>
+                <div key={g.id} data-idx={i} className={`tab-item tab-group-item ${isActive ? "active" : ""} ${isDragging ? "tab-dragging" : ""}`} onPointerDown={(e) => onEntryPointerDown(e, i)} onClick={() => { if (!isRenaming) onSelectTab(g.id); }} onDoubleClick={() => startRename(g.id)} onContextMenu={(e) => { e.preventDefault(); startRename(g.id); }} onMouseEnter={(e) => { if (!isRenaming) setTooltip({ text: tooltipText, rect: e.currentTarget.getBoundingClientRect() }); }} onMouseLeave={() => setTooltip(null)}>
                   {showDropBefore && <div className="tab-drop-line tab-drop-line-before" />}
+                  {slotNumber(i)}
                   <Layers size={13} className="tab-group-icon" />
                   <div className="tab-item-text">
                     {isRenaming ? (
-                      <input autoFocus className="tab-group-rename-input" value={renameDraft} onChange={(e) => setRenameDraft(e.target.value)} onBlur={commitRename} onKeyDown={(e) => { if (e.key === "Enter") commitRename(); else if (e.key === "Escape") setRenamingGroupId(null); }} onClick={(e) => e.stopPropagation()} />
+                      <RenameInput name={g.name} onDone={(name) => { if (name?.trim()) onRenameGroup(g.id, name.trim()); setRenamingId(null); }} />
                     ) : (
                       <span className="tab-item-title truncate">{g.name}</span>
                     )}
                     <span className="tab-item-project">{leafCount} panes</span>
                   </div>
                   <StatusDot status={groupStatus(collectLeafIds(g.layout).map(id => tabStatus[id]))} />
-                  <div className="tab-item-close" onClick={(e) => { e.stopPropagation(); onCloseTab(g.id); }}>
+                  <div className="tab-item-close" onDoubleClick={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onCloseTab(g.id); }}>
                     <X size={11} />
                   </div>
                   {showDropAfter && <div className="tab-drop-line tab-drop-line-after" />}
@@ -376,23 +392,26 @@ export function TabBar({ leftovers, tabStatus, tabs, entries, closingTabIds, act
             const customName = projectSettings?.customName;
             const projectDisplayName = customName || tab.projectName || "";
             const isRawShell = tab.shellMode === "raw";
-            const displayTitle = isRawShell ? (projectDisplayName || tab.title) : tab.title;
-            const displaySubtitle = isRawShell ? tab.title : projectDisplayName;
+            const { title: displayTitle, subtitle: displaySubtitle } = tabLabels(tab, projectDisplayName);
+            const isRenaming = renamingId === tab.id;
             const tooltipText = displaySubtitle ? `${displayTitle} — ${displaySubtitle}` : displayTitle;
             return (
-              <div key={tab.id} data-idx={i} data-drag-id={tab.id} className={`tab-item ${tab.id === activeTabId ? "active" : ""} ${isClosing ? "tab-closing" : ""} ${isRawShell ? "tab-raw-shell" : `tab-agent-${tab.agent || "claude"}`} ${isDragging ? "tab-dragging" : ""}`} onPointerDown={(e) => onEntryPointerDown(e, i)} onClick={() => { if (!isClosing) onSelectTab(tab.id); }} onMouseEnter={(e) => setTooltip({ text: tooltipText, rect: e.currentTarget.getBoundingClientRect() })} onMouseLeave={() => setTooltip(null)}>
+              <div key={tab.id} data-idx={i} data-drag-id={tab.id} className={`tab-item ${tab.id === activeTabId ? "active" : ""} ${isClosing ? "tab-closing" : ""} ${isRawShell ? "tab-raw-shell" : `tab-agent-${tab.agent || "claude"}`} ${isDragging ? "tab-dragging" : ""}`} onPointerDown={(e) => onEntryPointerDown(e, i)} onClick={() => { if (!isClosing && !isRenaming) onSelectTab(tab.id); }} onDoubleClick={() => { if (!isClosing) startRename(tab.id); }} onContextMenu={(e) => { e.preventDefault(); if (!isClosing) startRename(tab.id); }} onMouseEnter={(e) => { if (!isRenaming) setTooltip({ text: tooltipText, rect: e.currentTarget.getBoundingClientRect() }); }} onMouseLeave={() => setTooltip(null)}>
                 {showDropBefore && <div className="tab-drop-line tab-drop-line-before" />}
+                {slotNumber(i)}
                 {isRawShell
                   ? <ShellIcon id={tab.shellId} size={14} className="tab-shell-icon" />
                   : projectDisplayName
                     ? <TabProjectIcon iconValue={projectSettings?.icon} color={projectSettings?.color} name={projectDisplayName} linked={!!matches} />
                     : <div className={`tab-dot ${matches ? "tab-dot-active" : ""}`} />}
                 <div className="tab-item-text">
-                  <span className="tab-item-title truncate">{displayTitle}</span>
+                  {isRenaming
+                    ? <RenameInput name={displayTitle} onDone={(name) => { if (name !== null) onRenameTab(tab.id, name, displayTitle); setRenamingId(null); if (tab.id === activeTabId) focusTerminal(); }} />
+                    : <span className="tab-item-title truncate">{displayTitle}</span>}
                   {displaySubtitle && <span className="tab-item-project">{displaySubtitle}</span>}
                 </div>
                 <StatusDot status={tabStatus[tab.id]} />
-                <div className="tab-item-close" onClick={(e) => { e.stopPropagation(); onCloseTab(tab.id); }}>
+                <div className="tab-item-close" onDoubleClick={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onCloseTab(tab.id); }}>
                   <X size={11} />
                 </div>
                 {showDropAfter && <div className="tab-drop-line tab-drop-line-after" />}

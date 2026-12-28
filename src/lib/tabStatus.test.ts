@@ -66,3 +66,7 @@ test("the notification says which tab and what happened", () => {
   expect(alertText(tab({ title: "Login bug" }), "waiting")).toEqual({ title: "Login bug", body: "Claude Code needs you in p" });
   expect(alertText(tab({ title: "PowerShell", shellMode: "raw", agent: undefined, projectName: undefined }), "waiting")).toEqual({ title: "PowerShell", body: "The terminal needs you" });
 });
+
+test("a notification uses the name given to the tab", () => {
+  expect(alertText({ id: "a", type: "terminal", title: "Long automatic title", customTitle: "Login" }, "done").title).toBe("Login");
+});

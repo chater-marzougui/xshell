@@ -21,6 +21,7 @@ import { createTerminal, onAttention as listenForAttention, openLinkOnModifier }
 import { keyAction } from "../lib/terminalKeys";
 import { formatPaths } from "../lib/terminalPaths";
 import { DROP_PATHS_EVENT } from "../lib/pathDrag";
+import { tabName } from "../lib/tabNames";
 import { whileVisible } from "../lib/whileVisible";
 import { trackProgramStatus, type LiveState } from "../lib/programStatus";
 import { blobToBase64 } from "../lib/blob";
@@ -1083,8 +1084,8 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
         {tab.groupId && (
           <span className="terminal-header-label">
             {tab.projectName && <span className="terminal-header-project">{tab.projectName}</span>}
-            {tab.projectName && tab.title && <span className="terminal-header-sep">·</span>}
-            {tab.title && <span className="terminal-header-title">{tab.title}</span>}
+            {tab.projectName && tabName(tab) && <span className="terminal-header-sep">·</span>}
+            {tabName(tab) && <span className="terminal-header-title">{tabName(tab)}</span>}
           </span>
         )}
         {showStatsStrip ? (

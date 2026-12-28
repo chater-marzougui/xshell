@@ -282,6 +282,8 @@ export interface ProjectMemories {
 }
 
 export interface Tab {
+  // Name given to the tab itself. Shown instead of `title`, which keeps following the chat.
+  customTitle?: string;
   // `title` was given by the user (/rename).
   renamed?: boolean;
   id: string;
