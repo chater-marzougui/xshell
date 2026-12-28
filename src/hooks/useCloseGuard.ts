@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { CloseQuestion } from "../lib/closing";
 
@@ -13,6 +14,8 @@ export function useCloseGuard(ask: () => CloseQuestion | null) {
   useEffect(() => {
     const win = getCurrentWindow();
     const unlisten = win.onCloseRequested(async (event) => {
+      // First, and not awaited: it tells Rust that the page is not frozen (close_guard.rs).
+      invoke("close_answered").catch(() => {});
       if (!open.current) {
         let next: CloseQuestion | null = null;
         // Never a window that cannot be closed.

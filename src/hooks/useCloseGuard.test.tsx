@@ -18,6 +18,8 @@ const win = vi.hoisted(() => ({
   onCloseRequested(handler: any) { win.listens++; win.handler = handler; return Promise.resolve(() => { win.handler = null; }); },
 }));
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => win }));
+const invoke = vi.hoisted(() => vi.fn((_command: string) => Promise.resolve()));
+vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
 beforeEach(() => { vi.clearAllMocks(); win.handler = null; win.listens = 0; });
 
@@ -35,6 +37,35 @@ function mount(ask: () => CloseQuestion | null) {
   return { render, start: () => render(ask), question: () => out.question, confirm: () => act(async () => out.confirm()), cancel: () => act(async () => out.cancel()), unmount: () => act(async () => root.unmount()) };
 }
 const busyWith = (busy: string[], on = true) => () => closeQuestion({ busy: on ? busy : [], unsaved: [] });
+
+test("every close is answered to Rust before anything else", async () => {
+  const ask = vi.fn(busyWith(["a"]));
+  const app = mount(ask);
+  await app.start();
+  await close();
+  expect(invoke).toHaveBeenCalledWith("close_answered");
+  expect(invoke.mock.invocationCallOrder[0]).toBeLessThan(ask.mock.invocationCallOrder[0]);
+  expect(invoke.mock.invocationCallOrder[0]).toBeLessThan(win.unminimize.mock.invocationCallOrder[0]);
+  await close();
+  expect(invoke).toHaveBeenCalledTimes(2);
+});
+
+test("an answer that fails, or never returns, changes nothing", async () => {
+  for (const answer of [() => Promise.reject(new Error("no command")), () => new Promise<void>(() => {})]) {
+    vi.clearAllMocks();
+    invoke.mockImplementationOnce(answer);
+    const busy = mount(busyWith(["a"]));
+    await busy.start();
+    await close();
+    expect(busy.question()?.title).toBe("1 agent is still working");
+    expect(win.destroy).not.toHaveBeenCalled();
+    invoke.mockImplementationOnce(answer);
+    const idle = mount(busyWith([]));
+    await idle.start();
+    await close();
+    expect(win.destroy).toHaveBeenCalledTimes(1);
+  }
+});
 
 test("with a busy agent the window stays open and the question shows, in front", async () => {
   const app = mount(busyWith(["a"]));

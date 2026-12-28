@@ -947,7 +947,7 @@ export default function App() {
   const { busy, reportOutput } = useBusyTabs(tabs, tabStatus);
   useKeepAwake(busy.length > 0, keepAwake);
   const closing = useCloseGuard(() => closeQuestion({ busy: askBeforeClosing ? busy.map(tabName) : [], unsaved: [] }));
-  useTaskbarBadge(waitingCount(tabStatus), taskbarBadge);
+  useTaskbarBadge(waitingCount(tabStatus, tabs.map(t => t.id)), taskbarBadge);
 
   // Files dragged in from the OS. The native event reports physical pixels.
   useEffect(() => {
