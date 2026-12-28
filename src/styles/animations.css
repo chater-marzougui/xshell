@@ -1,0 +1,27 @@
+.tab-status-working { display: flex; align-items: center; }
+.tab-sprite picture { display: contents; }
+/* Shown when every animation is off. */
+.tab-sprite-dot { display: block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent-coral); animation: workingDot 1.2s ease-in-out infinite; }
+@keyframes workingDot { 50% { opacity: 0.3; transform: scale(0.7); } }
+@media (prefers-reduced-motion: reduce) { .tab-sprite-dot { animation: none; } }
+
+/* Settings → Appearance */
+.anim-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; padding: 8px 0; }
+.anim-tile { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 8px 6px; border: 1px solid var(--border-default); border-radius: var(--radius-md); background: var(--bg-elevated); }
+.anim-pick { display: flex; flex-direction: column; align-items: center; gap: 6px; cursor: pointer; }
+.anim-play { display: flex; align-items: center; justify-content: center; min-width: 40px; height: 18px; }
+.anim-off .anim-play { opacity: 0.35; }
+.anim-check { display: flex; align-items: center; gap: 5px; max-width: 100%; font-size: 11px; color: var(--text-secondary); }
+.anim-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.anim-note { font-size: 10px; color: var(--text-muted); }
+.anim-actions { display: flex; justify-content: center; }
+.anim-actions .btn { padding: 2px 5px; }
+.anim-new input, .anim-rename { padding: 3px 6px; border: 1px solid var(--border-default); border-radius: var(--radius-sm); background: var(--bg-deep); color: var(--text-primary); font: inherit; font-size: 11px; }
+.anim-rename { width: 100%; box-sizing: border-box; }
+.anim-new input[type="number"] { width: 52px; }
+.anim-speed { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-muted); }
+.anim-speed input { width: 140px; accent-color: var(--accent-terracotta); }
+.anim-add { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px 0; }
+.anim-new { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 11px; color: var(--text-secondary); }
+.anim-problem { font-size: 11px; color: var(--error); }
+.anim-hint { font-size: 11px; color: var(--text-muted); line-height: 1.4; }

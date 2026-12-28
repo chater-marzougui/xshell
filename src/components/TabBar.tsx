@@ -15,21 +15,12 @@ import { QuickActionsDialog } from "./QuickActionsDialog";
 import { ClaudeChatIcon } from "./ClaudeChatIcon";
 import { useProjectImage } from "../hooks/useProjectImage";
 import { groupStatus, type TabStatus } from "../lib/tabStatus";
-import { SPRITES, spriteSheet } from "../lib/pixelArt";
+import { WorkingSprite } from "./WorkingSprite";
 import { tabLabels } from "../lib/tabNames";
 import { useTabShortcuts } from "../hooks/useTabShortcuts";
 import { matches, shortcutLabel, useShortcuts, withKeys } from "../lib/shortcuts";
 
 const STATUS_LABEL: Record<TabStatus, string> = { working: "Working", waiting: "Needs your attention", done: "Finished" };
-
-const WORKING_SHEETS = Object.values(SPRITES).map(s => ({ src: spriteSheet(s), width: s.frames[0][0].length }));
-const SPRITE_PIXEL = 2;
-
-// Mounted when an agent starts working, so every run gets its own random animation.
-function WorkingSprite() {
-  const [{ src, width }] = useState(() => WORKING_SHEETS[Math.floor(Math.random() * WORKING_SHEETS.length)]);
-  return <span className="tab-sprite" style={{ width: width * SPRITE_PIXEL }}><img src={src} alt="" draggable={false} /></span>;
-}
 
 function TabMenu({ x, y, items, onClose }: { x: number; y: number; items: ([string, () => void] | false | undefined)[]; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);

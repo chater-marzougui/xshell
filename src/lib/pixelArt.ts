@@ -1,5 +1,5 @@
 // Pixel art shown on a tab while its agent works. One string per row, one character per pixel,
-// "." = empty. Each sprite has 4 frames of 9 rows (see .tab-status-working in App.css).
+// "." = empty. The built-in ones have 4 frames of 9 rows; drawings of the user may have other sizes.
 export interface Sprite { colors: Record<string, string>; frames: string[][] }
 
 export const SPRITES: Record<string, Sprite> = {
@@ -400,10 +400,36 @@ export const SPRITES: Record<string, Sprite> = {
 // All frames next to each other as an SVG data URI, one unit per pixel.
 export function spriteSheet({ colors, frames }: Sprite): string {
   const width = frames[0][0].length, height = frames[0].length;
-  const paths = Object.entries(colors).map(([key, fill]) => {
-    const pixels = frames.flatMap((frame, f) => frame.flatMap((row, y) => [...row].flatMap((c, x) => (c === key ? [`M${f * width + x} ${y}h1v1h-1z`] : []))));
-    return `<path fill="${fill}" d="${pixels.join("")}"/>`;
-  });
+  const pixels = new Map(Object.keys(colors).map(key => [key, [] as string[]]));
+  frames.forEach((frame, f) => frame.forEach((row, y) => [...row].forEach((c, x) => pixels.get(c)?.push(`M${f * width + x} ${y}h1v1h-1z`))));
+  const paths = Object.entries(colors).map(([key, fill]) => `<path fill="${fill}" d="${pixels.get(key)!.join("")}"/>`);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${frames.length * width} ${height}" shape-rendering="crispEdges">${paths.join("")}</svg>`;
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+// A drawing from a .json file, which may hold anything. Colors end up inside an SVG.
+export function parseDrawing(text: string): Sprite {
+  const fail = (why: string): never => { throw new Error(why); };
+  let data: { colors?: unknown; frames?: unknown } | null = null;
+  try { data = JSON.parse(text); } catch { fail("Not a JSON file"); }
+  const { colors, frames } = data ?? {};
+  if (!colors || typeof colors !== "object" || Array.isArray(colors)) fail('"colors" is missing');
+  for (const [key, color] of Object.entries(colors as object)) {
+    if (key.length !== 1 || key === ".") fail('Each color needs a name of one character, not "."');
+    if (typeof color !== "string" || !/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(color)) fail("Colors must be #rgb or #rrggbb");
+  }
+  if (!Array.isArray(frames) || frames.length < 1 || frames.length > 24) fail('"frames" must hold 1 to 24 frames');
+  const all = frames as unknown[][];
+  const rows = Array.isArray(all[0]) ? all[0].length : 0;
+  if (rows < 1 || rows > 32) fail("A frame has 1 to 32 rows");
+  const columns = typeof all[0][0] === "string" ? all[0][0].length : 0;
+  if (columns < 1 || columns > 64) fail("A row has 1 to 64 pixels");
+  for (const frame of all) {
+    if (!Array.isArray(frame) || frame.length !== rows) fail("All frames need the same number of rows");
+    for (const row of frame) {
+      if (typeof row !== "string" || row.length !== columns) fail("All rows need the same length");
+      for (const c of row as string) if (c !== "." && !(c in (colors as object))) fail(`No color for "${c}"`);
+    }
+  }
+  return { colors, frames } as Sprite;
 }
