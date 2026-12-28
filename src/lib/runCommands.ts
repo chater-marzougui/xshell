@@ -17,7 +17,7 @@ export function commandFrom(name: string, command: string, id: string): ProjectC
 // A project keeps an entry only while there is something in it.
 export function putSettings(all: Record<string, ProjectSettings>, key: string, entry: ProjectSettings): Record<string, ProjectSettings> {
   const next = { ...all, [key]: entry };
-  if (!entry.icon && !entry.color && !entry.customName && !entry.folders?.length && !entry.commands?.length) delete next[key];
+  if (!entry.icon && !entry.color && !entry.customName && !entry.folders?.length && !entry.commands?.length && !entry.background) delete next[key];
   return next;
 }
 

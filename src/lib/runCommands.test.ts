@@ -39,6 +39,12 @@ test("an entry with only commands survives saving the icon or the folders, an em
   expect(putSettings({}, "a", { color: "#fff" })).toEqual({ a: { color: "#fff" } });
 });
 
+test("an entry with only a background survives", () => {
+  const background = { path: "C:\\p.png", strength: 20 };
+  expect(putSettings({}, "a", { background })).toEqual({ a: { background } });
+  expect(putSettings({ a: { background } }, "a", { background: undefined })).toEqual({});
+});
+
 test("a command without a tab of its own opens one", async () => {
   const others = [tab("other", { runCommand: "npm run test" }), tab("elsewhere", { projectPath: "C:\\blog" }), tab("plain", { runCommand: undefined })];
   shells.set("other", "up");

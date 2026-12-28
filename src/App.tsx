@@ -727,8 +727,8 @@ export default function App() {
   const handleSaveProjectSettings = useCallback(async (path: string, next: ProjectSettings) => {
     const key = path.toLowerCase();
     const existing = projectIcons[key] || {};
-    // Editor only touches icon + color + customName; preserve folders that already exist.
-    const entry: ProjectSettings = { ...existing, icon: next.icon, color: next.color, customName: next.customName };
+    // Editor only touches icon, color, customName and background; preserve folders that already exist.
+    const entry: ProjectSettings = { ...existing, icon: next.icon, color: next.color, customName: next.customName, background: next.background };
     await persistIcons(putSettings(projectIcons, key, entry));
   }, [projectIcons, persistIcons]);
 
@@ -1385,7 +1385,7 @@ export default function App() {
           // the subtree (which kills the PTY in TerminalTab's cleanup). Keying by tab.id
           // makes a reorder a pure move — the TerminalTab instance, xterm, and PTY survive.
           return createPortal(
-            <TerminalTab tab={tab} isActive={tab.id === activeTabId || (!!tab.groupId && tab.groupId === activeTabId && activeLeafByGroup[tab.groupId] === tab.id)} gitLazyPolling={gitLazyPolling} gitChangesTree={gitChangesTree} fileExplorerOnStart={fileExplorerOnStart} terminalBgColor={terminalBgColor} defaultFontSize={defaultTerminalFontSize} defaultShellId={defaultShell} fullscreenRendering={fullscreenRendering} forceSyncOutput={forceSyncOutput} webglRendering={webglRendering} terminalFontWeight={terminalFontWeight} eagerInit={eagerInitTabs} theme={theme} projectEncodedName={encodedName} showTerminalHeaderStats={showTerminalHeaderStats} onBranchSwitch={handleSwitchTabToBranch} onAttention={markAttention} onProgramStatus={reportStatus} onOutput={reportOutput} />,
+            <TerminalTab tab={tab} background={tab.projectPath ? projectIcons[tab.projectPath.toLowerCase()]?.background : undefined} isActive={tab.id === activeTabId || (!!tab.groupId && tab.groupId === activeTabId && activeLeafByGroup[tab.groupId] === tab.id)} gitLazyPolling={gitLazyPolling} gitChangesTree={gitChangesTree} fileExplorerOnStart={fileExplorerOnStart} terminalBgColor={terminalBgColor} defaultFontSize={defaultTerminalFontSize} defaultShellId={defaultShell} fullscreenRendering={fullscreenRendering} forceSyncOutput={forceSyncOutput} webglRendering={webglRendering} terminalFontWeight={terminalFontWeight} eagerInit={eagerInitTabs} theme={theme} projectEncodedName={encodedName} showTerminalHeaderStats={showTerminalHeaderStats} onBranchSwitch={handleSwitchTabToBranch} onAttention={markAttention} onProgramStatus={reportStatus} onOutput={reportOutput} />,
             host,
             tab.id,
           );
