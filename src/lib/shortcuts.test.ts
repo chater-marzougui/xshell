@@ -30,6 +30,7 @@ test("every default matches its own keys", () => {
   expect(Object.fromEntries(SHORTCUTS.map(s => [s.id, shortcutLabel(s.id)]))).toEqual({
     quickActions: "Ctrl+K", recentTab: "Ctrl+Tab", findFiles: "Ctrl+Shift+P", findFilesOutside: "Ctrl+P", searchText: "Ctrl+Shift+F",
     sketch: "Ctrl+Shift+D", findInTerminal: "F3", addToPrompt: "Ctrl+L", findInFile: "Ctrl+F", toggleRendered: "Ctrl+Shift+V",
+    editFile: "Ctrl+E", saveFile: "Ctrl+S",
   });
   expect(matches("quickActions", ctrl("k"))).toBe(true);
 });

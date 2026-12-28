@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { closeQuestion } from "./closing";
+import { closeQuestion, unsavedQuestion } from "./closing";
 
 test("nothing in the way asks nothing", () => {
   expect(closeQuestion({ busy: [], unsaved: [] })).toBeNull();
@@ -20,4 +20,9 @@ test("both are said, under one title", () => {
     title: "Close xshell?",
     lines: ["2 agents are still working: fix login, cmd", "1 file has unsaved changes: a.ts"],
   });
+});
+
+test("discarding names the file, or lists them", () => {
+  expect(unsavedQuestion(["C:\\p\\a.ts"])).toEqual({ title: "a.ts has unsaved changes", lines: [] });
+  expect(unsavedQuestion(["C:\\p\\a.ts", "/p/b.ts"])).toEqual({ title: "2 files have unsaved changes", lines: ["a.ts", "b.ts"] });
 });

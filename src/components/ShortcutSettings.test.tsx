@@ -23,7 +23,7 @@ afterEach(() => { document.body.innerHTML = ""; setShortcuts({}); });
 test("lists every shortcut by group, with the one that can't be changed", () => {
   const { host, root } = open();
   expect([...host.querySelectorAll(".settings-section-title")].map(e => e.textContent)).toEqual(["Everywhere", "Files", "Terminal"]);
-  expect(host.querySelectorAll(".shortcut-row")).toHaveLength(10);
+  expect(host.querySelectorAll(".shortcut-row")).toHaveLength(12);
   expect(host.textContent).toContain("Alt+1 to 9 goes to a tab. This one can't be changed.");
   act(() => root.unmount());
 });

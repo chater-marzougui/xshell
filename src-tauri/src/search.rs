@@ -7,6 +7,7 @@ use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use ignore::{WalkBuilder, WalkState};
 use nucleo_matcher::pattern::{AtomKind, CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher as FuzzyMatcher, Utf32Str};
+use crate::save::{decode, editable, version_of, Encoding, Eol};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::Path;
@@ -59,12 +60,14 @@ pub struct FileMatches {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum FileView {
-    Text { text: String, version: String },
+    // `eol` and `encoding` go back to save_file, when the file was deleted meanwhile.
+    Text { text: String, version: String, editable: bool, eol: Eol, encoding: Encoding },
     Image { version: String },
     Document { size: u64, version: String },
     Binary { size: u64, version: String },
     TooLarge { size: u64, version: String },
     Unchanged,
+    Missing,
 }
 
 pub const MAX_MATCHES: usize = 10_000;
@@ -238,26 +241,19 @@ pub fn search_text(root: &Path, query: &TextQuery, cancelled: &AtomicBool, on_fi
     Ok(truncated.into_inner())
 }
 
-fn decode(bytes: &[u8]) -> Option<String> {
-    let utf16 = |rest: &[u8], unit: fn([u8; 2]) -> u16| {
-        String::from_utf16_lossy(&rest.chunks_exact(2).map(|c| unit([c[0], c[1]])).collect::<Vec<_>>())
-    };
-    match bytes {
-        [0xFF, 0xFE, rest @ ..] => Some(utf16(rest, u16::from_le_bytes)),
-        [0xFE, 0xFF, rest @ ..] => Some(utf16(rest, u16::from_be_bytes)),
-        [0xEF, 0xBB, 0xBF, rest @ ..] => Some(String::from_utf8_lossy(rest).into_owned()),
-        _ if bytes.iter().take(8000).any(|b| *b == 0) => None,
-        _ => Some(String::from_utf8_lossy(bytes).into_owned()),
+// `known` is the version the caller already shows; the content is only sent when it differs.
+pub fn read_view(path: &Path, known: Option<&str>) -> Result<FileView, String> {
+    match read_known(path, known) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(FileView::Missing),
+        view => view.map_err(|e| e.to_string()),
     }
 }
 
-// `known` is the version the caller already shows; the content is only sent when it differs.
-pub fn read_view(path: &Path, known: Option<&str>) -> Result<FileView, String> {
-    let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
-    if !meta.is_file() { return Err("Not a file".into()); }
+fn read_known(path: &Path, known: Option<&str>) -> std::io::Result<FileView> {
+    let meta = std::fs::metadata(path)?;
+    if !meta.is_file() { return Err(std::io::Error::other("Not a file")); }
     let size = meta.len();
-    let modified = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
-    let version = format!("{modified}-{size}");
+    let version = version_of(&meta);
     if known == Some(version.as_str()) { return Ok(FileView::Unchanged); }
     let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     if matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "ico" | "pdf") {
@@ -265,9 +261,8 @@ pub fn read_view(path: &Path, known: Option<&str>) -> Result<FileView, String> {
     }
     // An SVG is shown as a picture, from its text.
     if size > if ext == "svg" { MAX_IMAGE_BYTES } else { MAX_VIEW_BYTES } { return Ok(FileView::TooLarge { size, version }); }
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    Ok(match decode(&bytes) {
-        Some(text) => FileView::Text { text, version },
+    Ok(match decode(&std::fs::read(path)?) {
+        Some(decoded) => FileView::Text { editable: size <= MAX_VIEW_BYTES && editable(path, &decoded), eol: decoded.eol, encoding: decoded.encoding, text: decoded.text, version },
         None => FileView::Binary { size, version },
     })
 }
@@ -572,7 +567,39 @@ mod tests {
         assert!(matches!(view("d.PDF"), FileView::Document { size: 5, .. }));
         assert!(matches!(view("b.bin"), FileView::Binary { size: 3, .. }));
         assert!(matches!(view("big.txt"), FileView::TooLarge { .. }));
-        assert!(read_view(&t.path().join("gone"), None).is_err());
+        // The page tells a deleted file from one that can't be read.
+        assert_eq!(view("gone"), FileView::Missing);
+        assert_eq!(view("gone/a.txt"), FileView::Missing);
+        assert!(read_view(t.path(), None).is_err());
+    }
+
+    #[test]
+    fn a_text_says_whether_and_how_it_can_be_edited() {
+        use crate::save::{Encoding::*, Eol::*};
+        let utf16: Vec<u8> = [0xFE, 0xFF].into_iter().chain("é\r\n".encode_utf16().flat_map(|u| u.to_be_bytes())).collect();
+        let t = tree(&[("a.txt", "é\n".as_bytes()), ("bom.txt", b"\xEF\xBB\xBFa\r\nb\n"), ("be.txt", &utf16), ("latin.txt", b"caf\xe9"), ("locked.txt", b"a"), ("large.svg", &vec![b'a'; MAX_VIEW_BYTES as usize + 1])]);
+        let locked = t.path().join("locked.txt");
+        let mut rights = fs::metadata(&locked).unwrap().permissions();
+        rights.set_readonly(true);
+        fs::set_permissions(&locked, rights.clone()).unwrap();
+        let view = |n: &str| match read_view(&t.path().join(n), None).unwrap() { FileView::Text { editable, eol, encoding, .. } => (editable, eol, encoding), other => panic!("{other:?}") };
+        assert_eq!(view("a.txt"), (true, Lf, Utf8));
+        assert_eq!(view("bom.txt"), (true, Mixed, Utf8Bom));
+        assert_eq!(view("be.txt"), (true, Crlf, Utf16Be));
+        assert!(!view("latin.txt").0, "saving would damage it");
+        assert!(!view("locked.txt").0);
+        assert!(!view("large.svg").0, "shown, but too large to save");
+        #[allow(clippy::permissions_set_readonly_false)]
+        rights.set_readonly(false);
+        fs::set_permissions(&locked, rights).unwrap();
+    }
+
+    #[test]
+    fn the_page_gets_the_names_it_knows() {
+        let t = tree(&[("a.txt", b"\xEF\xBB\xBFa\r\n")]);
+        let sent = serde_json::to_value(read_view(&t.path().join("a.txt"), None).unwrap()).unwrap();
+        assert_eq!((&sent["kind"], &sent["editable"], &sent["eol"], &sent["encoding"]), (&"text".into(), &true.into(), &"crlf".into(), &"utf8bom".into()));
+        assert_eq!(serde_json::to_value(FileView::Missing).unwrap()["kind"], "missing");
     }
 
     #[test]

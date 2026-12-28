@@ -17,7 +17,7 @@ const draw = () => act(async () => root.render(
   <div className="terminal-wrapper">
     <div className="xterm"><textarea className="terminal" /></div>
     <div className="file-tree" tabIndex={0} /><input className="search" /><input className="box" type="checkbox" /><div className="editor" contentEditable suppressContentEditableWarning />
-    {state.active && <FileViewer state={state} onChange={update => { state = update(state); }} rootPath={"C:\\p"} repoRoot={"C:\\p"} visible={visible} theme="dark" onGitChanged={noop} onAddToPrompt={noop} onAddFiles={noop} onSketchImage={onSketchImage} onSketchDrawing={noop} />}
+    {state.active && <FileViewer tabId="t" onRenamed={noop} state={state} onChange={update => { state = update(state); }} rootPath={"C:\\p"} repoRoot={"C:\\p"} visible={visible} theme="dark" onGitChanged={noop} onAddToPrompt={noop} onAddFiles={noop} onSketchImage={onSketchImage} onSketchDrawing={noop} />}
   </div>));
 const open = async (name: string, options = {}) => { state = openFile(state, `C:\\p\\${name}`, { keep: true, ...options }); await draw(); };
 const press = async (where: Element, init = {}) => {
@@ -39,7 +39,7 @@ beforeEach(() => {
     if (command !== "view_file") return null;
     if (/png$/.test(args.path)) return { kind: "image", version: "1" };
     if (/pdf$/.test(args.path)) return { kind: "document", size: 5, version: "1" };
-    return { kind: "text", text: "one\ntwo", version: "1" };
+    return { kind: "text", text: "one\ntwo", version: "1", editable: true, eol: "lf", encoding: "utf8" };
   });
   state = NO_FILES; visible = true;
   host = document.body.appendChild(document.createElement("div"));

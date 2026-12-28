@@ -248,7 +248,7 @@ mod tests {
     fn decode_shows_what_the_viewer_shows() {
         for bytes in [b"plain\r\n".to_vec(), bom("x"), le("x\n"), be("é"), b"caf\xe9".to_vec(), [le("a"), vec![b'b']].concat(), b"a\0b".to_vec()] {
             let f = file(&bytes);
-            let shown = match crate::search::read_view(&f.path, None).unwrap() { crate::search::FileView::Text { text, version } => { assert_eq!(version, super::version_of(&fs::metadata(&f.path).unwrap())); Some(text) } _ => None };
+            let shown = match crate::search::read_view(&f.path, None).unwrap() { crate::search::FileView::Text { text, version, .. } => { assert_eq!(version, super::version_of(&fs::metadata(&f.path).unwrap())); Some(text) } _ => None };
             assert_eq!(decode(&bytes).map(|d| d.text), shown);
         }
     }

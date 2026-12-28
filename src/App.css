@@ -1014,24 +1014,24 @@ input, textarea, [contenteditable="true"], .xterm, .xterm *, .selectable { user-
 .diff-hunk-ctx { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-muted); font-size: 10px; }
 
 /* highlight.js token colors for the diff and the file viewer, drawn from the app's ANSI palette. */
-:is(.diff-view, .code-view, .file-rendered) .hljs-comment, :is(.diff-view, .code-view, .file-rendered) .hljs-quote { color: var(--text-muted); font-style: italic; }
-:is(.diff-view, .code-view, .file-rendered) .hljs-keyword, :is(.diff-view, .code-view, .file-rendered) .hljs-selector-tag, :is(.diff-view, .code-view, .file-rendered) .hljs-section, :is(.diff-view, .code-view, .file-rendered) .hljs-doctag, :is(.diff-view, .code-view, .file-rendered) .hljs-name { color: #b088e0; }
-:is(.diff-view, .code-view, .file-rendered) .hljs-string, :is(.diff-view, .code-view, .file-rendered) .hljs-regexp, :is(.diff-view, .code-view, .file-rendered) .hljs-addition { color: #6cc088; }
-:is(.diff-view, .code-view, .file-rendered) .hljs-number, :is(.diff-view, .code-view, .file-rendered) .hljs-literal { color: #d97757; }
-:is(.diff-view, .code-view, .file-rendered) .hljs-title, :is(.diff-view, .code-view, .file-rendered) .hljs-title.function_ { color: #5ab0f0; }
-:is(.diff-view, .code-view, .file-rendered) .hljs-built_in, :is(.diff-view, .code-view, .file-rendered) .hljs-title.class_, :is(.diff-view, .code-view, .file-rendered) .hljs-type { color: #c9a042; }
-:is(.diff-view, .code-view, .file-rendered) .hljs-attr, :is(.diff-view, .code-view, .file-rendered) .hljs-attribute, :is(.diff-view, .code-view, .file-rendered) .hljs-property, :is(.diff-view, .code-view, .file-rendered) .hljs-variable, :is(.diff-view, .code-view, .file-rendered) .hljs-template-variable { color: #5ab0f0; }
-:is(.diff-view, .code-view, .file-rendered) .hljs-symbol, :is(.diff-view, .code-view, .file-rendered) .hljs-bullet, :is(.diff-view, .code-view, .file-rendered) .hljs-meta { color: #6cc0c0; }
-:is(.diff-view, .code-view, .file-rendered) .hljs-tag { color: var(--text-secondary); }
-:is(.diff-view, .code-view, .file-rendered) .hljs-strong { font-weight: 600; }
-:is(.diff-view, .code-view, .file-rendered) .hljs-emphasis { font-style: italic; }
+:is(.diff-view, .code-view, .code-editor, .file-rendered) .hljs-comment, :is(.diff-view, .code-view, .code-editor, .file-rendered) .hljs-quote { color: var(--text-muted); font-style: italic; }
+:is(.diff-view, .code-view, .code-editor, .file-rendered) .hljs-keyword, :is(.diff-view, .code-view, .code-editor, .file-rendered) .hljs-selector-tag, :is(.diff-view, .code-view, .code-editor, .file-rendered) .hljs-section, :is(.diff-view, .code-view, .code-editor, .file-rendered) .hljs-doctag, :is(.diff-view, .code-view, .code-editor, .file-rendered) .hljs-name { color: #b088e0; }
+:is(.diff-view, .code-view, .code-editor, .file-rendered) .hljs-string, :is(.diff-view, .code-view, .code-editor, .file-rendered) .hljs-regexp, :is(.diff-view, .code-view, .code-editor, .file-rendered) .hljs-addition { color: #6cc088; }
+:is(.diff-view, .code-view, .code-editor, .file-rendered) .hljs-number, :is(.diff-view, .code-view, .code-editor, .file-rendered) .hljs-literal { color: #d97757; }
+:is(.diff-view, .code-view, .code-editor, .file-rendered) .hljs-title, :is(.diff-view, .code-view, .code-editor, .file-rendered) .hljs-title.function_ { color: #5ab0f0; }
+:is(.diff-view, .code-view, .code-editor, .file-rendered) .hljs-built_in, :is(.diff-view, .code-view, .code-editor, .file-rendered) .hljs-title.class_, :is(.diff-view, .code-view, .code-editor, .file-rendered) .hljs-type { color: #c9a042; }
+:is(.diff-view, .code-view, .code-editor, .file-rendered) .hljs-attr, :is(.diff-view, .code-view, .code-editor, .file-rendered) .hljs-attribute, :is(.diff-view, .code-view, .code-editor, .file-rendered) .hljs-property, :is(.diff-view, .code-view, .code-editor, .file-rendered) .hljs-variable, :is(.diff-view, .code-view, .code-editor, .file-rendered) .hljs-template-variable { color: #5ab0f0; }
+:is(.diff-view, .code-view, .code-editor, .file-rendered) .hljs-symbol, :is(.diff-view, .code-view, .code-editor, .file-rendered) .hljs-bullet, :is(.diff-view, .code-view, .code-editor, .file-rendered) .hljs-meta { color: #6cc0c0; }
+:is(.diff-view, .code-view, .code-editor, .file-rendered) .hljs-tag { color: var(--text-secondary); }
+:is(.diff-view, .code-view, .code-editor, .file-rendered) .hljs-strong { font-weight: 600; }
+:is(.diff-view, .code-view, .code-editor, .file-rendered) .hljs-emphasis { font-style: italic; }
 /* The dark-theme shades are too pale on the light surface. */
-[data-theme="light"] :is(.diff-view, .code-view, .file-rendered) :is(.hljs-keyword, .hljs-selector-tag, .hljs-section, .hljs-doctag, .hljs-name) { color: #7a52b5; }
-[data-theme="light"] :is(.diff-view, .code-view, .file-rendered) :is(.hljs-string, .hljs-regexp, .hljs-addition) { color: #3d7a52; }
-[data-theme="light"] :is(.diff-view, .code-view, .file-rendered) :is(.hljs-number, .hljs-literal) { color: #b35538; }
-[data-theme="light"] :is(.diff-view, .code-view, .file-rendered) :is(.hljs-title, .hljs-attr, .hljs-attribute, .hljs-property, .hljs-variable, .hljs-template-variable) { color: #2a6fb3; }
-[data-theme="light"] :is(.diff-view, .code-view, .file-rendered) :is(.hljs-built_in, .hljs-type, .hljs-title.class_) { color: #86651a; }
-[data-theme="light"] :is(.diff-view, .code-view, .file-rendered) :is(.hljs-symbol, .hljs-bullet, .hljs-meta) { color: #377a7a; }
+[data-theme="light"] :is(.diff-view, .code-view, .code-editor, .file-rendered) :is(.hljs-keyword, .hljs-selector-tag, .hljs-section, .hljs-doctag, .hljs-name) { color: #7a52b5; }
+[data-theme="light"] :is(.diff-view, .code-view, .code-editor, .file-rendered) :is(.hljs-string, .hljs-regexp, .hljs-addition) { color: #3d7a52; }
+[data-theme="light"] :is(.diff-view, .code-view, .code-editor, .file-rendered) :is(.hljs-number, .hljs-literal) { color: #b35538; }
+[data-theme="light"] :is(.diff-view, .code-view, .code-editor, .file-rendered) :is(.hljs-title, .hljs-attr, .hljs-attribute, .hljs-property, .hljs-variable, .hljs-template-variable) { color: #2a6fb3; }
+[data-theme="light"] :is(.diff-view, .code-view, .code-editor, .file-rendered) :is(.hljs-built_in, .hljs-type, .hljs-title.class_) { color: #86651a; }
+[data-theme="light"] :is(.diff-view, .code-view, .code-editor, .file-rendered) :is(.hljs-symbol, .hljs-bullet, .hljs-meta) { color: #377a7a; }
 
 /* Branch detection banner — appears above the terminal body when claude /branch is detected */
 .terminal-notices { position: absolute; top: 0; left: 0; right: 0; z-index: 7; background: var(--bg-surface); }
@@ -1994,3 +1994,30 @@ input, textarea, [contenteditable="true"], .xterm, .xterm *, .selectable { user-
 /* Pages without a colour of their own expect white. */
 .file-frame iframe { flex: 1; min-height: 0; width: 100%; border: none; background: #fff; }
 .file-notice .btn { margin-left: 10px; }
+
+/* ── Editing files ────────────────────────────────────────────────── */
+/* A dot in place of the X, until the pointer or the keyboard is there. */
+.file-tab.unsaved button { position: relative; }
+.file-tab.unsaved button::before { content: ""; position: absolute; inset: 0; width: 7px; height: 7px; margin: auto; border-radius: 50%; background: var(--text-secondary); }
+.file-tab.unsaved button svg, .file-tab.unsaved:hover button::before, .file-tab.unsaved button:focus-visible::before { visibility: hidden; }
+.file-tab.unsaved:hover button svg, .file-tab.unsaved button:focus-visible svg { visibility: visible; }
+.file-bar-off { display: inline-flex; padding: 3px; color: var(--text-muted); opacity: 0.6; }
+.edit-bar { flex-shrink: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 8px 4px 12px; border-bottom: 1px solid var(--border-subtle); color: var(--text-secondary); font-size: 11px; }
+.edit-bar-notices { flex: 1; min-width: 0; }
+.code-editor { flex: 1; min-height: 0; overflow: hidden; }
+.code-editor .cm-editor { height: 100%; color: var(--text-primary); }
+.code-editor .cm-editor.cm-focused { outline: none; }
+.code-editor .cm-editor .cm-scroller { font: 12px/18px var(--font-mono); }
+.code-editor .cm-editor .cm-content { padding: 0 0 32px; caret-color: var(--text-primary); }
+.code-editor .cm-editor .cm-line { padding: 0 16px 0 0; }
+.code-editor .cm-editor .cm-gutters.cm-gutters-before { margin-right: 14px; border: none; background: var(--bg-surface); color: var(--text-muted); }
+.code-editor .cm-editor .cm-lineNumbers .cm-gutterElement { min-width: 0; padding: 0 6px 0 12px; }
+.code-editor .cm-editor .cm-panels { border-bottom: 1px solid var(--border-subtle); background: var(--bg-surface); color: var(--text-secondary); }
+.code-editor .cm-editor .cm-panel.cm-search { padding: 4px 28px 4px 10px; font-size: 11px; }
+.code-editor .cm-editor .cm-panel .cm-textfield { border: 1px solid var(--border-default); border-radius: var(--radius-sm); outline: none; background: var(--bg-deep); color: var(--text-primary); font: 12px var(--font-mono); }
+.code-editor .cm-editor .cm-panel .cm-textfield:focus { border-color: var(--accent-terracotta); }
+.code-editor .cm-editor .cm-panel .cm-button { border: 1px solid var(--border-default); border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); font-size: 11px; cursor: pointer; }
+.code-editor .cm-editor .cm-panel .cm-button:hover { background: var(--bg-hover); color: var(--text-primary); }
+.code-editor .cm-editor .cm-panel.cm-search [name="close"] { color: var(--text-muted); cursor: pointer; }
+.code-editor .cm-editor .cm-searchMatch { background: rgba(224, 175, 104, 0.35); }
+.code-editor .cm-editor .cm-searchMatch.cm-searchMatch-selected { background: rgba(201, 100, 66, 0.6); }

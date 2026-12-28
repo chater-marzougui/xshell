@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { tabSlot } from "./tabNames";
 
-export type ShortcutId = "quickActions" | "recentTab" | "findFiles" | "findFilesOutside" | "searchText" | "sketch" | "findInTerminal" | "addToPrompt" | "findInFile" | "toggleRendered";
+export type ShortcutId = "quickActions" | "recentTab" | "findFiles" | "findFilesOutside" | "searchText" | "sketch" | "findInTerminal" | "addToPrompt" | "findInFile" | "toggleRendered" | "editFile" | "saveFile";
 export interface ShortcutInfo { id: ShortcutId; label: string; group: "Everywhere" | "Files" | "Terminal"; keys: string }  // keys = default
 
 export const SHORTCUTS: ShortcutInfo[] = [
@@ -14,6 +14,8 @@ export const SHORTCUTS: ShortcutInfo[] = [
   { id: "findInFile", label: "Find in file", group: "Files", keys: "Ctrl+F" },
   { id: "addToPrompt", label: "Add to the prompt", group: "Files", keys: "Ctrl+L" },
   { id: "toggleRendered", label: "Switch between source and rendered", group: "Files", keys: "Ctrl+Shift+V" },
+  { id: "editFile", label: "Edit the open file", group: "Files", keys: "Ctrl+E" },
+  { id: "saveFile", label: "Save the open file", group: "Files", keys: "Ctrl+S" },
   { id: "findInTerminal", label: "Find in terminal", group: "Terminal", keys: "F3" },
 ];
 

@@ -9,3 +9,11 @@ export function closeQuestion({ busy, unsaved }: { busy: string[]; unsaved: stri
   if (unsaved.length) return { title: files, lines: unsaved };
   return null;
 }
+
+export const baseName = (path: string) => path.split(/[\\/]/).pop() || path;
+
+// Before unsaved texts are thrown away.
+export function unsavedQuestion(paths: string[]): CloseQuestion {
+  const names = paths.map(baseName);
+  return names.length === 1 ? { title: `${names[0]} has unsaved changes`, lines: [] } : closeQuestion({ busy: [], unsaved: names })!;
+}

@@ -223,6 +223,9 @@ test("a page is shown in a frame that may do nothing", async () => {
   await show("C:\\p\\a.html", "html", "<b>", "2");
   expect(host.querySelector("iframe")).toBe(frame);
   expect(frame.getAttribute("src")).toBe("http://xpreview.localhost/t/a.html?v=2");
+  expect(host.textContent).not.toContain("Save to see your changes.");
+  await act(async () => root.render(<RenderedFile path={"C:\\p\\a.html"} text="<i>" version="2" unsaved rendering="html" root={"C:\\p"} />));
+  expect(host.textContent).toContain("Save to see your changes.");
 });
 
 test("only a real PDF goes to the PDF viewer, and its copy is let go", async () => {

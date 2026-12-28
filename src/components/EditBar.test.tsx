@@ -75,3 +75,9 @@ test("nothing can be saved or replaced twice while a save runs", () => {
   bar.show({ state: "deleted", saving: true });
   expect(bar.button("Saving…")!.disabled).toBe(true);
 });
+
+test("with the editor closed there is no Done, but still Save", () => {
+  const bar = mount({ dirty: true, onDone: undefined });
+  expect(bar.button("Done")).toBeUndefined();
+  expect(bar.button("Save")!.disabled).toBe(false);
+});

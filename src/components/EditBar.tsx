@@ -7,7 +7,7 @@ interface Props {
   error?: string | null;
   saving?: boolean;
   onSave(): void;
-  onDone(): void;
+  onDone?(): void; // absent when the editor is closed already
   onKeepMine(): void;
   onUseNew(): void;
 }
@@ -33,7 +33,7 @@ export function EditBar({ dirty, state, mixed, error, saving = false, onSave, on
         </>
       )}
       <button className="diff-action" disabled={!canSave} onClick={onSave}>{saving ? "Saving…" : "Save"}</button>
-      <button className="diff-action" onClick={onDone}>Done</button>
+      {onDone && <button className="diff-action" onClick={onDone}>Done</button>}
     </div>
   );
 }

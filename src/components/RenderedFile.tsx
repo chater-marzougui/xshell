@@ -16,6 +16,7 @@ interface Props {
   path: string;
   text: string | null;  // null for files without a source
   version: string;
+  unsaved?: boolean;    // `text` is not on disk yet
   rendering: Rendering;
   root: string;
   theme?: "dark" | "light";
@@ -229,12 +230,12 @@ function Picture({ load, deps, alt, what, problem }: { load: (signal: AbortSigna
   return <div className="file-image">{src && <img src={src} alt={alt} onError={fail} />}</div>;
 }
 
-function WebPage({ path, root, version, problem }: { path: string; root: string; version: string; problem: (what: string) => ReactNode }) {
+function WebPage({ path, root, version, unsaved, problem }: { path: string; root: string; version: string; unsaved?: boolean; problem: (what: string) => ReactNode }) {
   const { src, failed } = useLoaded(() => invoke<string>("allow_preview", { path, root }), [path, root, version]);
   if (failed) return problem("page");
   return (
     <div className="file-frame">
-      <div className="file-frame-note">Scripts are off here.</div>
+      <div className="file-frame-note">Scripts are off here.{unsaved && " Save to see your changes."}</div>
       {/* No token at all: with allow-scripts the page could call every command of the app. */}
       {src && <iframe sandbox="" title={baseName(path)} src={`${src}?v=${encodeURIComponent(version)}`} />}
     </div>
@@ -261,7 +262,7 @@ function Pdf({ path, version, problem }: { path: string; version: string; proble
   return <div className="file-frame">{url && <iframe title={baseName(path)} src={url} />}</div>;
 }
 
-export default function RenderedFile({ path, text, version, rendering, root, theme, onOpen, onShowSource }: Props) {
+export default function RenderedFile({ path, text, version, unsaved, rendering, root, theme, onOpen, onShowSource }: Props) {
   const problem = (what: string) => (
     <div className="file-notice">This {what} can't be shown.{hasSource(rendering) && <button className="btn" onClick={onShowSource}>Show source</button>}</div>
   );
@@ -269,7 +270,7 @@ export default function RenderedFile({ path, text, version, rendering, root, the
   const source = text ?? "";
 
   switch (rendering) {
-    case "html": return <WebPage path={path} root={root} version={version} problem={problem} />;
+    case "html": return <WebPage path={path} root={root} version={version} unsaved={unsaved} problem={problem} />;
     case "pdf": return <Pdf path={path} version={version} problem={problem} />;
     case "image": return <Picture load={() => readImage(path)} deps={[path, version]} alt={baseName(path)} what="image" problem={problem} />;
     case "svg": return <Picture load={async () => svgAddress(source)} deps={[source]} alt={baseName(path)} what="image" problem={problem} />;

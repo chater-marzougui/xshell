@@ -1,11 +1,13 @@
 import { useState } from "react";
 import type { Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
+import { baseName } from "../lib/closing";
+import { unsaved } from "../lib/drafts";
 
 // Drives the auto-update download/install flow (used from Settings → About and the on-start
 // UpdateDialog). The Update object comes from useUpdateCheck — same signed handle the updater
-// plugin's check() returned. downloadAndInstall() streams Started/Progress/Finished events;
-// once the await resolves the install has been applied and we call relaunch() to swap into
+// plugin's check() returned. download() streams Started/Progress/Finished events;
+// once install() resolves the install has been applied and we call relaunch() to swap into
 // the new version. On Windows the passive NSIS/MSI installer handles the relaunch itself.
 export type InstallState = "idle" | "downloading" | "installing" | "restarting";
 
@@ -27,13 +29,19 @@ export function useInstaller(update: Update | null): Installer {
       setError("No update is available to install.");
       return;
     }
+    // The restart would lose them.
+    const checkUnsaved = () => {
+      const files = unsaved().map(u => baseName(u.path));
+      if (files.length) throw new Error(`Save or discard your changes first: ${files.join(", ")}`);
+    };
     setError(null);
     setProgress(null);
     setState("downloading");
     let contentLength = 0;
     let downloaded = 0;
     try {
-      await update.downloadAndInstall((event) => {
+      checkUnsaved();
+      await update.download((event) => {
         if (event.event === "Started") {
           contentLength = event.data.contentLength || 0;
           downloaded = 0;
@@ -46,6 +54,8 @@ export function useInstaller(update: Update | null): Installer {
           setState("installing");
         }
       });
+      checkUnsaved();
+      await update.install();
       setState("restarting");
       await relaunch();
     } catch (e: any) {

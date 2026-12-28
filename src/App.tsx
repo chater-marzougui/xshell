@@ -2,7 +2,10 @@ import { LeftoverButton, LeftoverQuestion } from "./components/Leftovers";
 import { useLeftovers } from "./hooks/useLeftovers";
 import type { LeftoverMode } from "./lib/leftovers";
 import { followSession, nameTab, tabName } from "./lib/tabNames";
-import { closeQuestion } from "./lib/closing";
+import { baseName, closeQuestion } from "./lib/closing";
+import { dropTab, unsaved } from "./lib/drafts";
+import { useDiscardQuestion } from "./hooks/useDiscardQuestion";
+import { useNoReload } from "./hooks/useNoReload";
 import { waitingCount } from "./lib/badge";
 import { useCloseGuard } from "./hooks/useCloseGuard";
 import { useTaskbarBadge } from "./hooks/useTaskbarBadge";
@@ -819,29 +822,42 @@ export default function App() {
   const remote = useRemoteNews(tabs.flatMap(t => t.projectPath || []), tabsRestored && checkRemote);
   const leftovers = useLeftovers(tabs.map(t => t.id), tabsRestored, leftoverMode);
 
+  // Every way to close a tab ends in one of these two, which ask before unsaved files are lost.
+  const { beforeDiscarding, question: discardQuestion } = useDiscardQuestion();
   const handleCloseTab = useCallback((id: string) => {
+    const group = groupsRef.current.find(g => g.id === id);
+    if (!group && tabsRef.current.find(t => t.id === id)?.pinned) return;
+    const paths = (group ? collectLeafIds(group.layout) : [id]).flatMap(tab => unsaved(tab)).map(u => u.path);
+    beforeDiscarding(paths, () => closeTab(id));
+  }, [beforeDiscarding]);
+  const handleClosePane = useCallback((tabId: string) => beforeDiscarding(unsaved(tabId).map(u => u.path), () => closePaneInGroup(tabId)), [beforeDiscarding]);
+  useNoReload();
+
+  const closeTab = useCallback((id: string) => {
     // Group close: drop the group entry + all tabs that belong to it.
     const group = groupsRef.current.find(g => g.id === id);
     if (group) {
       const memberIds = collectLeafIds(group.layout);
-      if (activeTabId === id) setActiveTabId("home");
+      if (activeTabIdRef.current === id) setActiveTabId("home");
+      memberIds.forEach(dropTab);
       setGroups(prev => prev.filter(g => g.id !== id));
       setTabs(prev => prev.filter(t => !memberIds.includes(t.id)));
       return;
     }
-    if (tabsRef.current.find(t => t.id === id)?.pinned) return;
     // Standalone tab close (existing animated path).
+    dropTab(id);
     setClosingTabIds(prev => new Set(prev).add(id));
-    if (activeTabId === id) {
+    if (activeTabIdRef.current === id) {
       const idx = tabsRef.current.findIndex(t => t.id === id);
       const remaining = tabsRef.current.filter(t => t.id !== id);
       setActiveTabId(remaining.length > 0 ? remaining[Math.min(idx, remaining.length - 1)]?.id || "home" : "home");
     }
     setTimeout(() => {
+      dropTab(id);
       setTabs(prev => prev.filter(t => t.id !== id));
       setClosingTabIds(prev => { const next = new Set(prev); next.delete(id); return next; });
     }, 180);
-  }, [activeTabId]);
+  }, []);
 
   const handleReorderProjects = useCallback(async (newPaths: string[]) => {
     await persistPaths(newPaths);
@@ -948,7 +964,7 @@ export default function App() {
   const { tabStatus, markAttention, reportStatus } = useTabStatus({ tabs, setTabs, visibleTabIds, onAlert: alertUser, onSeen: clearAlert });
   const { busy, reportOutput } = useBusyTabs(tabs, tabStatus);
   useKeepAwake(busy.length > 0, keepAwake);
-  const closing = useCloseGuard(() => closeQuestion({ busy: askBeforeClosing ? busy.map(tabName) : [], unsaved: [] }));
+  const closing = useCloseGuard(() => closeQuestion({ busy: askBeforeClosing ? busy.map(tabName) : [], unsaved: unsaved().map(u => baseName(u.path)) }));
   useTaskbarBadge(waitingCount(tabStatus, tabs.map(t => t.id)), taskbarBadge);
 
   // Files dragged in from the OS. The native event reports physical pixels.
@@ -1098,6 +1114,7 @@ export default function App() {
       setGroups(prev => prev.filter(g => g.id !== group.id));
       setActiveLeafByGroup(prev => { const n = { ...prev }; delete n[group.id]; return n; });
     }
+    dropTab(tabId);
     setTabs(prev => prev.filter(t => t.id !== tabId));
   }, []);
 
@@ -1308,7 +1325,7 @@ export default function App() {
                   layout={g.layout}
                   activeLeafId={activeLeafId}
                   onFocusLeaf={(tabId) => setActiveLeafByGroup(prev => ({ ...prev, [g.id]: tabId }))}
-                  onClosePane={closePaneInGroup}
+                  onClosePane={handleClosePane}
                   onRatioChange={(path, ratio) => updateGroupRatio(g.id, path, ratio)}
                 />
               </div>
@@ -1376,6 +1393,7 @@ export default function App() {
           .map(n => <RemoteNotice key={n.repo + n.commit} news={n} onLater={() => remote.decline(n)} />)}
       </div>
       <TabSwitcher entries={entries} tabs={tabs} activeTabId={activeTabId} tabStatus={tabStatus} projectIcons={projectIcons} onSelect={handleSelectTab} />
+      {discardQuestion}
       {closing.question && <ConfirmDialog {...closing.question} confirm="Close anyway" cancel="Keep open" danger onConfirm={closing.confirm} onCancel={closing.cancel} />}
       {updateDialogOpen && <UpdateDialog info={updateInfo} onDismiss={dismissUpdateDialog} />}
     </div>

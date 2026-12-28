@@ -14,7 +14,8 @@ import { isDeleted, joinRepo, useEditors } from "../lib/editors";
 import { CommitBox } from "./CommitBox";
 import { TerminalFind } from "./TerminalFind";
 import { QuickOpen } from "./QuickOpen";
-import { fileKey as openFileKey, NO_FILES, openFile } from "../lib/openFiles";
+import { fileKey as openFileKey, openFile } from "../lib/openFiles";
+import { useOpenFiles } from "../hooks/useOpenFiles";
 import type { DiffMode } from "../lib/diff";
 import { fileLinkProvider, fileUrlPath } from "../lib/fileLinks";
 import { promptRef } from "../lib/promptRef";
@@ -265,10 +266,10 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
   const openFind = useCallback(() => setFindSeq(n => n + 1), []);
   const [commitMessages, setCommitMessages] = useState<Record<string, string>>({}); // per repository
   // Files shown beside the terminal.
-  const [openFiles, setOpenFiles] = useState(NO_FILES);
+  const { openFiles, changeFiles, renameOpenFile, question: discardQuestion } = useOpenFiles(tab.id);
   // null = share the space evenly with the terminal, until the user drags the splitter.
   const [viewerWidth, setViewerWidth] = useState<number | null>(null);
-  const openInViewer = useCallback<OpenPath>((path, opts) => setOpenFiles(s => openFile(s, path, opts)), []);
+  const openInViewer = useCallback<OpenPath>((path, opts) => changeFiles(s => openFile(s, path, opts)), [changeFiles]);
   const [repoRoot, setRepoRoot] = useState(tab.projectPath || "");
   useEffect(() => {
     if (tab.projectPath) invoke<string>("get_git_root", { cwd: tab.projectPath }).then(setRepoRoot).catch(() => {});
@@ -283,7 +284,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
   const addFilesToPrompt = useCallback((paths: string[]) => { containerRef.current?.dispatchEvent(new CustomEvent(DROP_PATHS_EVENT, { detail: paths })); }, []);
   const openFilesRef = useRef(openFiles);
   openFilesRef.current = openFiles;
-  const showSketch = useCallback((path: string) => setOpenFiles(s => openFile(s, path, { keep: true, sketch: true })), []);
+  const showSketch = useCallback((path: string) => changeFiles(s => openFile(s, path, { keep: true, sketch: true })), [changeFiles]);
   // Back to the sketch that is open here, or a new one.
   const openSketch = useCallback(async () => {
     if (!tab.projectPath) return;
@@ -1043,7 +1044,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
   }, [showGitPanel, panelTab, gitStatus?.ahead, gitStatus?.branch, fetchGitLog]);
 
   // Click a file in the status list → show its diff in the Diff tab.
-  const selectDiff = useCallback((path: string, mode: DiffMode) => { setOpenFiles(s => openFile(s, path, { diff: mode, repo: nestedRepo })); }, [nestedRepo]);
+  const selectDiff = useCallback((path: string, mode: DiffMode) => { changeFiles(s => openFile(s, path, { diff: mode, repo: nestedRepo })); }, [nestedRepo, changeFiles]);
   const activeFile = openFiles.files.find(f => openFileKey(f) === openFiles.active);
   const selectedDiff = activeFile?.diff && activeFile.repo === nestedRepo ? { path: activeFile.path, mode: activeFile.diff } : null;
 
@@ -1182,10 +1183,11 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
           <>
             <div className="terminal-splitter" onPointerDown={onViewerSplitterDown} />
             <div className="file-viewer" style={viewerWidth === null ? undefined : { flex: `0 1 ${viewerWidth}px` }}>
-              <FileViewer state={openFiles} onChange={setOpenFiles} rootPath={tab.projectPath} repoRoot={repoRoot} visible={isActive} onGitChanged={fetchGitStatus} onAddToPrompt={addToPrompt} onAddFiles={addFilesToPrompt} onSketchImage={sketchImage} onSketchDrawing={sketchDrawing} onAsk={isClaudeSession ? askAgent : undefined} theme={theme} />
+              <FileViewer tabId={tab.id} state={openFiles} onChange={changeFiles} onRenamed={renameOpenFile} rootPath={tab.projectPath} repoRoot={repoRoot} visible={isActive} onGitChanged={fetchGitStatus} onAddToPrompt={addToPrompt} onAddFiles={addFilesToPrompt} onSketchImage={sketchImage} onSketchDrawing={sketchDrawing} onAsk={isClaudeSession ? askAgent : undefined} theme={theme} />
             </div>
           </>
         )}
+        {discardQuestion}
         {quickOpen && tab.projectPath && (
           <QuickOpen root={tab.projectPath} includeIgnored={includeIgnored} onOpen={(path) => { setQuickOpen(false); openInViewer(path, { keep: true }); terminalRef.current?.focus(); }} onClose={() => { setQuickOpen(false); terminalRef.current?.focus(); }} />
         )}
