@@ -96,3 +96,14 @@ test("won't reset onto keys another action has taken since", () => {
   expect(saved).not.toHaveBeenCalled();
   act(() => root.unmount());
 });
+test("the message of a refused reset goes when the focus leaves the row", () => {
+  const { root, button, click, why } = open();
+  act(() => setShortcuts({ addToPrompt: null, findInFile: "Ctrl+L" }));
+  act(() => button("Reset Add to the prompt").focus());
+  click("Reset Add to the prompt");
+  act(() => button("Add to the prompt:").focus());
+  expect(why()).toBe("Used by Find in file");
+  act(() => button("Find files:").focus());
+  expect(why()).toBeNull();
+  act(() => root.unmount());
+});

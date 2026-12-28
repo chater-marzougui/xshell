@@ -48,7 +48,10 @@ export function ShortcutSettings({ onChange }: { onChange: (custom: CustomShortc
               return (
                 <div className="shortcut-row" key={id}
                   onKeyDown={e => { if (recording === id) record(id, e); }}
-                  onBlur={e => { if (recording === id && !e.currentTarget.contains(e.relatedTarget)) stop(); }}>
+                  onBlur={e => {
+                    if (e.currentTarget.contains(e.relatedTarget)) return;
+                    if (recording === id) stop(); else if (why?.id === id) setWhy(null);
+                  }}>
                   <div className="shortcut-line">
                     <span className="settings-row-title">{label}</span>
                     <button className={`btn shortcut-keys ${recording === id ? "recording" : ""}`} aria-label={`${label}: ${shown}`}
