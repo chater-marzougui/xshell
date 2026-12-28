@@ -30,6 +30,7 @@ import { tabName } from "../lib/tabNames";
 import { shells, typeWhenStarted } from "../lib/runCommands";
 import { useBranchQuestion } from "../hooks/useBranchQuestion";
 import { useGitRepos } from "../hooks/useGitRepos";
+import { rememberFocus } from "../lib/viewerFocus";
 import { whileVisible } from "../lib/whileVisible";
 import { trackProgramStatus, type LiveState } from "../lib/programStatus";
 import { blobToBase64 } from "../lib/blob";
@@ -233,6 +234,8 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
   const [_error, setError] = useState<string | null>(null);
   const tabRef = useRef(tab);
   tabRef.current = tab;
+  const isActiveRef = useRef(isActive);
+  isActiveRef.current = isActive;
   const onAttentionRef = useRef(onAttention);
   onAttentionRef.current = onAttention;
   const onOutputRef = useRef(onOutput);
@@ -599,10 +602,13 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
     });
     resizeObserver.observe(containerRef.current);
 
+    const focus = rememberFocus(containerRef.current.closest<HTMLElement>(".terminal-wrapper")!);
     const intersectionObserver = new IntersectionObserver((entries) => {
       const visible = !!entries[entries.length - 1]?.isIntersecting;
       webgl.shown(visible);
-      if (visible) requestAnimationFrame(() => { fitAddon.fit(); term.focus(); });
+      // Read now: the panes of a group come back one after the other, and each focus picks its pane.
+      const active = isActiveRef.current;
+      if (visible) requestAnimationFrame(() => { fitAddon.fit(); focus.giveBack(active, () => term.focus()); });
     });
     intersectionObserver.observe(containerRef.current);
 
@@ -721,6 +727,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
       firstSize?.disconnect();
       resizeObserver.disconnect();
       intersectionObserver.disconnect();
+      focus.stop();
       containerEl?.removeEventListener("contextmenu", onContextMenu);
       containerEl?.removeEventListener("wheel", onWheel);
       containerEl?.removeEventListener(DROP_PATHS_EVENT, onDropPaths);
