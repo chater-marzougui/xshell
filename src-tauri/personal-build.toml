@@ -1,0 +1,6 @@
+# Cargo settings of `npm run personal:build`: made for quick rebuilds. The release profile in
+# Cargo.toml makes the smallest file instead, which takes minutes for every change.
+[profile.release]
+lto = false
+codegen-units = 16
+incremental = true

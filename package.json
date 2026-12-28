@@ -10,7 +10,7 @@
     "tauri": "tauri",
     "test:dev": "tauri dev --config src-tauri/tauri.test.conf.json",
     "test:build": "tauri build --config src-tauri/tauri.test.conf.json",
-    "personal:build": "tauri build --no-bundle --config src-tauri/tauri.personal.conf.json",
+    "personal:build": "tauri build --no-bundle --config src-tauri/tauri.personal.conf.json -- --config personal-build.toml",
     "test": "vitest run --dir src"
   },
   "dependencies": {
