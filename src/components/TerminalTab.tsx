@@ -40,7 +40,8 @@ import { fileIconUrl, plainFolderIconUrl } from "../lib/fileIcons";
 import "@xterm/xterm/css/xterm.css";
 import { showFont } from "../lib/fonts";
 import { useAppearance } from "../lib/appearance";
-import type { Tab, GitStatus, GitFile, GitCommit, BranchInfo, SessionInfo, GitBranch as GitBranchEntry } from "../types";
+import type { Tab, GitStatus, GitFile, GitCommit, BranchInfo, SessionInfo, GitBranch as GitBranchEntry, ProjectSettings } from "../types";
+import { ProjectBackground } from "./ProjectBackground";
 import { getShellById } from "../shells";
 import { AGENTS } from "../agents";
 import { useActiveTheme } from "../hooks/useTheme";
@@ -80,6 +81,7 @@ async function saveZoom(tabId: string, size: number) {
 
 interface TerminalTabProps {
   tab: Tab;
+  background?: ProjectSettings["background"];
   isActive: boolean;
   gitLazyPolling: boolean;
   gitChangesTree: boolean;
@@ -158,7 +160,7 @@ const MIN_TERMINAL = 200; // left for the terminal while the viewer is open; mat
 // panel is dragged to its widest, so it can cover almost the whole terminal but stay grabbable.
 const PANEL_EDGE_RESERVE = 76;
 
-export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fileExplorerOnStart, terminalBgColor, defaultFontSize, defaultShellId, fullscreenRendering, forceSyncOutput, webglRendering, terminalFontWeight, eagerInit, theme, projectEncodedName, showTerminalHeaderStats, onBranchSwitch, onAttention, onProgramStatus, onOutput }: TerminalTabProps) {
+export function TerminalTab({ tab, background, isActive, gitLazyPolling, gitChangesTree, fileExplorerOnStart, terminalBgColor, defaultFontSize, defaultShellId, fullscreenRendering, forceSyncOutput, webglRendering, terminalFontWeight, eagerInit, theme, projectEncodedName, showTerminalHeaderStats, onBranchSwitch, onAttention, onProgramStatus, onOutput }: TerminalTabProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const linksRef = useRef<LinkClicks | null>(null);
@@ -1122,6 +1124,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
           ref={containerRef}
           style={{ background: palette.background }}
         >
+          <ProjectBackground background={background} />
           {findSeq > 0 && terminalRef.current && <TerminalFind terminal={terminalRef.current} focusSeq={findSeq} onClose={() => { setFindSeq(0); terminalRef.current?.focus(); }} />}
           {isInitializing && (
             <div className="terminal-loading-overlay">

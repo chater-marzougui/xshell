@@ -3,6 +3,7 @@ import { X, Image as ImageIcon } from "lucide-react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useProjectImage } from "../hooks/useProjectImage";
 import { ColorPicker } from "./ColorPicker";
+import { PICTURE_TYPES, STRENGTH, strengthOf, usePicture } from "./ProjectBackground";
 import type { ProjectInfo, ProjectSettings } from "../types";
 
 const EMOJI_OPTIONS = ["\u{1F680}", "\u{1F527}", "\u{1F4E6}", "\u{1F3AF}", "\u{1F4A1}", "\u{1F9EA}", "\u{1F4CA}", "\u{1F310}", "\u{26A1}", "\u{1F3A8}", "\u{1F52C}", "\u{1F4F1}", "\u{1F5A5}\u{FE0F}", "\u{1F5C4}\u{FE0F}", "\u{1F6E0}\u{FE0F}", "\u{1F4DD}", "\u{1F4BB}", "\u{1F4D6}"];
@@ -63,6 +64,9 @@ export function ProjectEditorDialog({ project, settings, onSave, onClose }: Prop
   const [emoji, setEmoji] = useState(initialMode === "emoji" ? initialIcon : "");
   const [imagePath, setImagePath] = useState(initialMode === "image" ? initialIcon.slice(4) : "");
   const [color, setColor] = useState<string | undefined>(settings.color);
+  const [picture, setPicture] = useState(settings.background?.path || "");
+  const [strength, setStrength] = useState(strengthOf(settings.background?.strength));
+  const preview = usePicture(picture || undefined);
 
   const effectiveName = useMemo(() => name.trim() || project.name, [name, project.name]);
 
@@ -80,10 +84,8 @@ export function ProjectEditorDialog({ project, settings, onSave, onClose }: Prop
     if (mode === "letters") icon = letters.trim().toUpperCase();
     else if (mode === "emoji") icon = emoji;
     else if (mode === "image" && imagePath) icon = `img:${imagePath}`;
-    // Color is only meaningful for non-image icons; strip it when saving an image so old
-    // settings don't leave a stray color field behind.
-    const effectiveColor = mode === "image" ? undefined : color;
-    onSave({ icon: icon || undefined, color: effectiveColor, customName: trimmedName || undefined });
+    const background = picture ? { path: picture, strength } : undefined;
+    onSave({ icon: icon || undefined, color, customName: trimmedName || undefined, background });
     onClose();
   };
 
@@ -91,6 +93,13 @@ export function ProjectEditorDialog({ project, settings, onSave, onClose }: Prop
     try {
       const selected = await openDialog({ multiple: false, title: "Choose an image", filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "gif", "svg", "webp", "ico"] }] });
       if (selected && typeof selected === "string") setImagePath(selected);
+    } catch (_) {}
+  };
+
+  const handlePickBackground = async () => {
+    try {
+      const selected = await openDialog({ multiple: false, title: "Choose a picture", filters: [{ name: "Pictures", extensions: Object.keys(PICTURE_TYPES) }] });
+      if (selected && typeof selected === "string") setPicture(selected);
     } catch (_) {}
   };
 
@@ -145,12 +154,33 @@ export function ProjectEditorDialog({ project, settings, onSave, onClose }: Prop
             )}
           </div>
 
-          {/* Color only matters when the icon isn't an image — image icons render without a background. */}
-          {mode !== "image" && (
-            <div className="edit-field">
-              <ColorPicker label="Icon color" value={color} onChange={setColor} />
+          {/* For image icons too: the color also marks the project's tabs. */}
+          <div className="edit-field">
+            <ColorPicker value={color} onChange={setColor} />
+          </div>
+
+          <div className="edit-field">
+            <label className="edit-label">Terminal background</label>
+            <div className="edit-image-row">
+              <button className="btn" onClick={handlePickBackground}><ImageIcon size={12} /> {picture ? "Change picture" : "Choose picture..."}</button>
+              {picture && <button className="btn btn-ghost" onClick={() => setPicture("")}>Remove</button>}
+              {picture && <div className="edit-image-path" title={picture}>{picture}</div>}
             </div>
-          )}
+            {preview.error && <div className="project-background-error" role="alert">{preview.error}</div>}
+            {picture && (
+              <>
+                <div className="project-background-preview" aria-hidden="true">
+                  {"> npm test"}<br />All tests passed.
+                  {preview.url && <div className="project-background" style={{ opacity: strength / 100 }}><img src={preview.url} alt="" onError={preview.broken} /></div>}
+                </div>
+                <div className="project-background-strength">
+                  Strength
+                  <input type="range" aria-label="Strength" min={STRENGTH.min} max={STRENGTH.max} value={strength} onChange={(e) => setStrength(Number(e.target.value))} />
+                  <span>{strength}%</span>
+                </div>
+              </>
+            )}
+          </div>
         </div>
         <div className="settings-footer">
           <button className="btn btn-ghost" onClick={onClose}>Cancel</button>

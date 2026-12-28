@@ -14,6 +14,8 @@ import { useDragReorder } from "../hooks/useDragReorder";
 import { QuickActionsDialog } from "./QuickActionsDialog";
 import { ClaudeChatIcon } from "./ClaudeChatIcon";
 import { useProjectImage } from "../hooks/useProjectImage";
+import { useAppearance } from "../lib/appearance";
+import { lineColors } from "../lib/projectColor";
 import { groupStatus, type TabStatus } from "../lib/tabStatus";
 import { WorkingSprite } from "./WorkingSprite";
 import { tabLabels } from "../lib/tabNames";
@@ -70,6 +72,13 @@ export function TabProjectIcon({ iconValue, color, name, linked }: { iconValue?:
   const cls = `tab-project-icon ${linked ? "tab-project-icon-linked" : ""}`;
   if (imgSrc) return <div className={cls}><img src={imgSrc} className="tab-project-img" alt="" /></div>;
   return <div className={cls} style={color ? { background: color } : undefined}>{iconValue || tabInitials(name)}</div>;
+}
+
+// A line in the color of each project in the tab, so tabs of one project are easy to spot.
+function ProjectLine({ paths, projectIcons }: { paths: (string | undefined)[]; projectIcons: Record<string, ProjectSettings> }) {
+  const { projectLine } = useAppearance();
+  const colors = projectLine ? lineColors(paths, projectIcons) : [];
+  return colors.length ? <span className="tab-project-line" aria-hidden="true">{colors.map((color, i) => <span key={i} style={{ "--project-color": color } as React.CSSProperties} />)}</span> : null;
 }
 
 // Title, second line and icon of a tab, as the bar and the Ctrl+Tab list show it.
@@ -414,6 +423,7 @@ export function TabBar({ onPinTab, onRenameTab, leftovers, tabStatus, tabs, entr
               return (
                 <div key={g.id} data-idx={i} className={`tab-item tab-group-item ${isActive ? "active" : ""} ${isDragging ? "tab-dragging" : ""}`} onPointerDown={(e) => onEntryPointerDown(e, i)} onClick={() => { if (!isRenaming) onSelectTab(g.id); }} onDoubleClick={() => startRename(g.id)} onContextMenu={(e) => openMenu(e, g.id)} onMouseEnter={(e) => { if (!isRenaming) setTooltip({ text: tooltipText, rect: e.currentTarget.getBoundingClientRect() }); }} onMouseLeave={() => setTooltip(null)}>
                   {showDropBefore && <div className="tab-drop-line tab-drop-line-before" />}
+                  <ProjectLine paths={collectLeafIds(g.layout).map(id => tabs.find(t => t.id === id)?.projectPath)} projectIcons={projectIcons} />
                   {slotNumber(i)}
                   <Layers size={13} className="tab-group-icon" />
                   <div className="tab-item-text">
@@ -442,6 +452,7 @@ export function TabBar({ onPinTab, onRenameTab, leftovers, tabStatus, tabs, entr
             return (
               <div key={tab.id} data-idx={i} data-drag-id={tab.id} className={`tab-item ${tab.id === activeTabId ? "active" : ""} ${isClosing ? "tab-closing" : ""} ${isRawShell ? "tab-raw-shell" : `tab-agent-${tab.agent || "claude"}`} ${isDragging ? "tab-dragging" : ""}`} onPointerDown={(e) => onEntryPointerDown(e, i)} onClick={() => { if (!isClosing && !isRenaming) onSelectTab(tab.id); }} onDoubleClick={() => { if (!isClosing) startRename(tab.id); }} onContextMenu={(e) => { if (isClosing) e.preventDefault(); else openMenu(e, tab.id, tab); }} onMouseEnter={(e) => { if (!isRenaming) setTooltip({ text: tooltipText, rect: e.currentTarget.getBoundingClientRect() }); }} onMouseLeave={() => setTooltip(null)}>
                 {showDropBefore && <div className="tab-drop-line tab-drop-line-before" />}
+                <ProjectLine paths={[tab.projectPath]} projectIcons={projectIcons} />
                 {slotNumber(i)}
                 {icon}
                 <div className="tab-item-text">
