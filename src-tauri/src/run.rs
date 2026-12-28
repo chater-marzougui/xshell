@@ -7,7 +7,10 @@ use std::path::Path;
 pub struct Suggested { name: String, command: String }
 
 // A script's name is typed into a shell, and package.json may come from a stranger.
-fn plain(name: &str) -> bool { !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || ":._-/@".contains(c)) }
+// The first character too: "@x" is splatting in PowerShell and "-x" a flag.
+fn plain(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_') && name.chars().all(|c| c.is_ascii_alphanumeric() || ":._-/@".contains(c))
+}
 
 // The package manager that the project's lock file belongs to.
 fn runner(dir: &Path) -> &'static str {
@@ -86,6 +89,15 @@ mod tests {
     fn a_script_name_a_shell_could_read_as_more_is_left_out() {
         let dir = project(&[("package.json", r#"{"scripts":{"build:web.all_1/x-@y":"a","x & calc":"a","a;b":"a","$(id)":"a","two words":"a","q\"uote":"a","né":"a","":"a","n\nl":"a"}}"#)]);
         assert_eq!(found(&dir).into_iter().map(|s| s.0).collect::<Vec<_>>(), ["build:web.all_1/x-@y"]);
+    }
+
+    #[test]
+    fn a_script_name_must_start_with_a_letter_a_digit_or_an_underscore() {
+        // "@x" is splatting in PowerShell and "-x" a flag.
+        let dir = project(&[("package.json", r#"{"scripts":{"@x":"a","-x":"a",":x":"a",".x":"a","/x":"a","_x":"a","1x":"a","x":"a"}}"#)]);
+        let mut names: Vec<_> = found(&dir).into_iter().map(|s| s.0).collect();
+        names.sort();
+        assert_eq!(names, ["1x", "_x", "x"]);
     }
 
     #[test]
