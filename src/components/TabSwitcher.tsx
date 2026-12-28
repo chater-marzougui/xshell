@@ -4,11 +4,9 @@ import { collectLeafIds } from "../layout";
 import { takeKeys } from "../lib/modalKeys";
 import { recentEntries } from "../lib/recentTabs";
 import { chordOf, isRecording, SHORTCUTS, shortcutLabel } from "../lib/shortcuts";
-import { tabLabels } from "../lib/tabNames";
 import { groupStatus, type TabStatus } from "../lib/tabStatus";
 import type { ProjectSettings, Tab } from "../types";
-import { ShellIcon } from "./ShellIcon";
-import { StatusDot, TabProjectIcon, type TabBarEntry } from "./TabBar";
+import { StatusDot, tabLook, type TabBarEntry } from "./TabBar";
 
 interface Props {
   entries: TabBarEntry[];
@@ -108,47 +106,41 @@ export function TabSwitcher(props: Props) {
   }, [isOpen]);
   useEffect(() => { selectedRef.current?.scrollIntoView({ block: "nearest" }); }, [open?.selected, visible]);
 
-  if (!open || !visible) return null;
-  const ids = present(open.order);
-  const current = selectedOf(open);
+  const lookOf = (id: string) => {
+    const entry = entries.find(e => e.id === id)!;
+    if (entry.kind === "tab") return { ...tabLook(tabs.find(t => t.id === id) ?? entry.tab, projectIcons), status: tabStatus[id] };
+    const panes = collectLeafIds(entry.group.layout);
+    return { icon: <Layers size={14} />, title: entry.group.name, subtitle: `${panes.length} panes`, status: groupStatus(panes.map(p => tabStatus[p])) };
+  };
+  const shown = open && visible ? { ids: present(open.order), current: selectedOf(open) } : null;
+  const said = shown?.current ? lookOf(shown.current) : null;
   return (
-    // Keeps the focus in the terminal.
-    <div className="tsw-overlay" onMouseDown={e => e.preventDefault()} onClick={() => update(null)}>
-      <div className="ts-dialog" role="listbox" aria-label="Recent tabs" onClick={e => e.stopPropagation()}>
-        <div className="ts-list">
-          {ids.map(id => {
-            const entry = entries.find(e => e.id === id)!;
-            let icon, title, subtitle, status;
-            if (entry.kind === "group") {
-              const panes = collectLeafIds(entry.group.layout);
-              icon = <Layers size={14} />;
-              title = entry.group.name;
-              subtitle = `${panes.length} panes`;
-              status = groupStatus(panes.map(p => tabStatus[p]));
-            } else {
-              const tab = tabs.find(t => t.id === id) ?? entry.tab;
-              const settings = tab.projectPath ? projectIcons[tab.projectPath.toLowerCase()] : undefined;
-              const project = settings?.customName || tab.projectName || "";
-              ({ title, subtitle } = tabLabels(tab, project));
-              icon = tab.shellMode === "raw" ? <ShellIcon id={tab.shellId} size={14} />
-                : project ? <TabProjectIcon iconValue={settings?.icon} color={settings?.color} name={project} linked={false} />
-                : <div className="tab-dot" />;
-              status = tabStatus[id];
-            }
-            const selected = id === current;
-            return (
-              <div key={id} ref={selected ? selectedRef : undefined} className={`ts-row ${selected ? "highlighted" : ""}`} role="option" aria-selected={selected} onClick={() => commit(id)}>
-                <span className="tsw-icon">{icon}</span>
-                <div className="ts-row-text">
-                  <div className="ts-row-title">{title}</div>
-                  {subtitle && <div className="ts-row-sub">{subtitle}</div>}
-                </div>
-                <StatusDot status={status} />
-              </div>
-            );
-          })}
+    <>
+      {/* The focus stays in the terminal, so the selection has to be read out. It must exist before it has text. */}
+      <div className="sr-only" aria-live="polite">{said && [said.title, said.subtitle].filter(Boolean).join(", ")}</div>
+      {shown && (
+        // Keeps the focus in the terminal.
+        <div className="tsw-overlay" onMouseDown={e => e.preventDefault()} onClick={() => update(null)}>
+          <div className="ts-dialog" role="listbox" aria-label="Recent tabs" onClick={e => e.stopPropagation()}>
+            <div className="ts-list">
+              {shown.ids.map(id => {
+                const { icon, title, subtitle, status } = lookOf(id);
+                const selected = id === shown.current;
+                return (
+                  <div key={id} ref={selected ? selectedRef : undefined} className={`ts-row ${selected ? "highlighted" : ""}`} role="option" aria-selected={selected} onClick={() => commit(id)}>
+                    <span className="tsw-icon">{icon}</span>
+                    <div className="ts-row-text">
+                      <div className="ts-row-title">{title}</div>
+                      {subtitle && <div className="ts-row-sub">{subtitle}</div>}
+                    </div>
+                    <StatusDot status={status} />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         </div>
-      </div>
-    </div>
+      )}
+    </>
   );
 }

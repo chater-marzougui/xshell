@@ -81,6 +81,16 @@ export function TabProjectIcon({ iconValue, color, name, linked }: { iconValue?:
   return <div className={cls} style={color ? { background: color } : undefined}>{iconValue || tabInitials(name)}</div>;
 }
 
+// Title, second line and icon of a tab, as the bar and the Ctrl+Tab list show it.
+export function tabLook(tab: Tab, projectIcons: Record<string, ProjectSettings>, linked = false) {
+  const settings = tab.projectPath ? projectIcons[tab.projectPath.toLowerCase()] : undefined;
+  const project = settings?.customName || tab.projectName || "";
+  const icon = tab.shellMode === "raw" ? <ShellIcon id={tab.shellId} size={14} className="tab-shell-icon" />
+    : project ? <TabProjectIcon iconValue={settings?.icon} color={settings?.color} name={project} linked={linked} />
+    : <div className={`tab-dot ${linked ? "tab-dot-active" : ""}`} />;
+  return { ...tabLabels(tab, project), icon };
+}
+
 // Tab bar shows tabs and groups interleaved. A group is one "entry" representing
 // its bundled tabs; the individual tabs inside it don't appear standalone.
 export type TabBarEntry = { kind: "tab"; id: string; tab: Tab } | { kind: "group"; id: string; group: Group };
@@ -434,22 +444,15 @@ export function TabBar({ onPinTab, onRenameTab, leftovers, tabStatus, tabs, entr
             const tab = entry.tab;
             const matches = highlightPath && tab.projectPath && tab.projectPath.toLowerCase() === highlightPath.toLowerCase();
             const isClosing = closingTabIds.has(tab.id);
-            const projectSettings = tab.projectPath ? projectIcons[tab.projectPath.toLowerCase()] : undefined;
-            const customName = projectSettings?.customName;
-            const projectDisplayName = customName || tab.projectName || "";
             const isRawShell = tab.shellMode === "raw";
-            const { title: displayTitle, subtitle: displaySubtitle } = tabLabels(tab, projectDisplayName);
+            const { title: displayTitle, subtitle: displaySubtitle, icon } = tabLook(tab, projectIcons, !!matches);
             const isRenaming = renamingId === tab.id;
             const tooltipText = displaySubtitle ? `${displayTitle} — ${displaySubtitle}` : displayTitle;
             return (
               <div key={tab.id} data-idx={i} data-drag-id={tab.id} className={`tab-item ${tab.id === activeTabId ? "active" : ""} ${isClosing ? "tab-closing" : ""} ${isRawShell ? "tab-raw-shell" : `tab-agent-${tab.agent || "claude"}`} ${isDragging ? "tab-dragging" : ""}`} onPointerDown={(e) => onEntryPointerDown(e, i)} onClick={() => { if (!isClosing && !isRenaming) onSelectTab(tab.id); }} onDoubleClick={() => { if (!isClosing) startRename(tab.id); }} onContextMenu={(e) => { if (isClosing) e.preventDefault(); else openMenu(e, tab.id, tab); }} onMouseEnter={(e) => { if (!isRenaming) setTooltip({ text: tooltipText, rect: e.currentTarget.getBoundingClientRect() }); }} onMouseLeave={() => setTooltip(null)}>
                 {showDropBefore && <div className="tab-drop-line tab-drop-line-before" />}
                 {slotNumber(i)}
-                {isRawShell
-                  ? <ShellIcon id={tab.shellId} size={14} className="tab-shell-icon" />
-                  : projectDisplayName
-                    ? <TabProjectIcon iconValue={projectSettings?.icon} color={projectSettings?.color} name={projectDisplayName} linked={!!matches} />
-                    : <div className={`tab-dot ${matches ? "tab-dot-active" : ""}`} />}
+                {icon}
                 <div className="tab-item-text">
                   {isRenaming
                     ? <RenameInput name={displayTitle} onDone={(name) => { if (name !== null) onRenameTab(tab.id, name, displayTitle); setRenamingId(null); if (tab.id === activeTabId) focusTerminal(); }} />

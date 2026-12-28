@@ -1942,6 +1942,7 @@ input, textarea, [contenteditable="true"], .xterm, .xterm *, .selectable { user-
 
 /* Ctrl+Tab list */
 .tsw-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); display: flex; align-items: center; justify-content: center; z-index: 3100; animation: fadeIn 0.12s ease; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .tsw-icon { width: 18px; display: flex; justify-content: center; flex-shrink: 0; color: var(--text-muted); }
 
 /* A question before closing */

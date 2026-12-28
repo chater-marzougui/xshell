@@ -241,3 +241,32 @@ test("a Shift variant that another shortcut uses is left to it", () => {
   wait();
   expect(list()).toBeNull();
 });
+
+test("a group row shows its name, panes and what one of them needs", () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  cleanups.push(() => act(() => root.unmount()));
+  const group = { id: "g", name: "Servers", layout: { kind: "split", direction: "col", ratio: 0.5, children: [{ kind: "leaf", tabId: "b" }, { kind: "leaf", tabId: "c" }] } } as const;
+  const entries: TabBarEntry[] = [{ kind: "tab", id: "a", tab: TABS[0] }, { kind: "group", id: "g", group: group as any }];
+  act(() => root.render(<TabSwitcher entries={entries} tabs={TABS} activeTabId="a" tabStatus={{ c: "waiting" }} projectIcons={{}} onSelect={() => {}} />));
+  act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", ctrlKey: true })); });
+  act(() => { vi.advanceTimersByTime(120); });
+  const row = host.querySelector<HTMLElement>("[aria-selected=true]")!;
+  expect(row.querySelector(".ts-row-title")!.textContent).toBe("Servers");
+  expect(row.querySelector(".ts-row-sub")!.textContent).toBe("2 panes");
+  expect(row.querySelector(".tsw-icon svg")).not.toBeNull();
+  expect(row.querySelector("[role=status]")!.getAttribute("aria-label")).toBe("Needs your attention");
+});
+
+test("the selected tab is announced to screen readers", () => {
+  const { host, next, wait, release } = open();
+  const live = host.querySelector("[aria-live=polite]")!; // there before it has anything to say
+  expect(live.textContent).toBe("");
+  next();
+  wait();
+  expect(live.textContent).toBe("Chat b, proj-b");
+  next();
+  expect(live.textContent).toBe("Chat c, proj-c");
+  release();
+  expect(live.textContent).toBe("");
+});
