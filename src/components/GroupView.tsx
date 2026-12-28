@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 import { X } from "lucide-react";
 import type { LayoutNode } from "../types";
+import { TerminalSlot } from "./TerminalSlot";
 import { useTooltip, ttProps } from "./Tooltip";
 
 interface Props {
@@ -37,7 +38,7 @@ function LayoutRenderer({ node, path, activeLeafId, onFocusLeaf, onClosePane, on
     const isActive = activeLeafId === node.tabId;
     return (
       <div className={`group-pane ${isActive ? "group-pane-active" : ""}`} data-group-leaf={node.tabId} onPointerDownCapture={() => onFocusLeaf(node.tabId)} onFocusCapture={() => onFocusLeaf(node.tabId)}>
-        <div className="terminal-slot" data-terminal-slot={node.tabId} />
+        <TerminalSlot tabId={node.tabId} />
         <button className="group-pane-close" onClick={() => onClosePane(node.tabId)} {...ttProps(tt, "Close pane")} onPointerDown={(e) => e.stopPropagation()}>
           <X size={11} />
         </button>

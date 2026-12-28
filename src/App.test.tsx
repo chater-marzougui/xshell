@@ -105,6 +105,17 @@ test("closing the window names the unsaved files, also when it does not ask abou
   expect(shown.destroy).toHaveBeenCalledTimes(1);
 });
 
+test("a tab that goes to another place on the page is moved, not put in again", async () => {
+  const moved = vi.fn(function (this: Element, child: Node, before: Node | null) { this.insertBefore(child, before); });
+  (Element.prototype as any).moveBefore = moved;
+  // Closing a pane leaves two, in a layout without the split they were in.
+  await act(async () => document.querySelector("[data-group-leaf=g2] .group-pane-close")!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+  await settle();
+  delete (Element.prototype as any).moveBefore;
+  expect(moved).toHaveBeenCalled();
+  for (const id of ["g1", "g3"]) expect(document.querySelector(`[data-terminal-slot=${id}] > .terminal-host`)).not.toBeNull();
+});
+
 const preview = (id: string) => {
   const body = document.querySelector(`[data-terminal-slot=${id}]`)!.appendChild(document.createElement("div"));
   body.className = "file-body";

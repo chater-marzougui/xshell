@@ -3,6 +3,8 @@ import { useLeftovers } from "./hooks/useLeftovers";
 import type { LeftoverMode } from "./lib/leftovers";
 import { followSession, nameTab, tabName } from "./lib/tabNames";
 import { baseName, closeQuestion } from "./lib/closing";
+import { moveInto } from "./lib/moveKeeping";
+import { TerminalSlot } from "./components/TerminalSlot";
 import { onPreviewFocus, pressInPreview, type FrameKey } from "./lib/previewFrame";
 import { dropTab, unsaved } from "./lib/drafts";
 import { useDiscardQuestion } from "./hooks/useDiscardQuestion";
@@ -923,6 +925,7 @@ export default function App() {
     if (!host) {
       host = document.createElement("div");
       host.className = "terminal-host";
+      host.dataset.terminalHost = tabId;
       host.style.width = "100%";
       host.style.height = "100%";
       host.style.display = "flex";
@@ -1009,7 +1012,7 @@ export default function App() {
       }
       const slot = document.querySelector(`[data-terminal-slot="${CSS.escape(id)}"]`) as HTMLElement | null;
       const target = slot || parkingRef.current;
-      if (target && host.parentElement !== target) target.appendChild(host);
+      if (target && host.parentElement !== target) moveInto(target, host);
     }
   });
 
@@ -1319,7 +1322,7 @@ export default function App() {
           {/* Standalone tabs render a bare slot (no React-level TerminalTab here). */}
           {tabs.filter(t => !t.groupId).map(tab => (
             <div key={tab.id} data-group-leaf={tab.id} className="work-pane" style={{ display: tab.id === activeTabId ? "flex" : "none" }}>
-              <div className="terminal-slot" data-terminal-slot={tab.id} />
+              <TerminalSlot tabId={tab.id} />
             </div>
           ))}
           {/* Group panes — the GroupView also renders slot divs for its leaves. */}
@@ -1360,11 +1363,11 @@ export default function App() {
 
         {/* Hidden parking area for terminal hosts that currently have no visible slot
             (inactive tabs, groups in the background). Keeps the React tree stable. */}
-        <div ref={parkingRef} style={{ display: "none" }} aria-hidden />
+        <div ref={parkingRef} data-terminal-parking style={{ display: "none" }} aria-hidden />
 
         {/* Portal each TerminalTab into its stable DOM host. Because the host is a plain
             DOM node (not managed by React's child reconciliation for the work area),
-            we can appendChild it into whichever slot corresponds to its current layout
+            we can move it into whichever slot corresponds to its current layout
             position without triggering an unmount — the xterm and PTY keep running. */}
         {tabs.map(tab => {
           const host = ensureHost(tab.id);
