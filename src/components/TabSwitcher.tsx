@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Layers } from "lucide-react";
 import { collectLeafIds } from "../layout";
+import { takeKeys } from "../lib/modalKeys";
 import { recentEntries } from "../lib/recentTabs";
 import { chordOf, isRecording, SHORTCUTS, shortcutLabel } from "../lib/shortcuts";
 import { tabLabels } from "../lib/tabNames";
@@ -31,7 +32,15 @@ export function TabSwitcher(props: Props) {
   const openRef = useRef(open);
   const propsRef = useRef(props);
   propsRef.current = props;
-  const update = (next: typeof open) => { openRef.current = next; setOpen(next); if (!next) setVisible(false); };
+  const release = useRef<(() => void) | null>(null);
+  const update = (next: typeof open) => {
+    openRef.current = next;
+    setOpen(next);
+    if (next) return;
+    setVisible(false);
+    release.current?.();
+    release.current = null;
+  };
   const present = (order: string[]) => order.filter(id => propsRef.current.entries.some(e => e.id === id));
   // The selected tab may have closed meanwhile: the one after it takes its place.
   const selectedOf = ({ order, selected }: { order: string[]; selected: string }) => {
@@ -45,25 +54,29 @@ export function TabSwitcher(props: Props) {
 
   useEffect(() => {
     const take = (e: KeyboardEvent) => { e.preventDefault(); e.stopPropagation(); };
-    const onDown = (e: KeyboardEvent) => {
-      if (isRecording()) return;
+    // Which way a chord goes through the list.
+    const turn = (e: KeyboardEvent) => {
       const keys = shortcutLabel("recentTab");
       const chord = chordOf(e);
       const forward = chord !== null && chord === keys;
       const back = !forward && chord !== null && keys !== "" && noShift(chord) === noShift(keys);
-      const list = openRef.current;
-      if (list) {
-        // Nothing typed over the list reaches the terminal behind it.
-        take(e);
-        if (e.key === "Escape") return update(null);
-        if (!forward && !back) return;
-        const ids = present(list.order);
-        const i = ids.indexOf(selectedOf(list));
-        update({ ...list, selected: ids[(i + (forward ? 1 : ids.length - 1)) % ids.length] });
-        return;
-      }
+      return { keys, chord, forward, back };
+    };
+    const onList = (e: KeyboardEvent) => {
+      take(e);
+      const list = openRef.current!;
+      if (e.key === "Escape") return update(null);
+      const { forward, back } = turn(e);
+      if (!forward && !back) return;
+      const ids = present(list.order);
+      const i = ids.indexOf(selectedOf(list));
+      update({ ...list, selected: ids[(i + (forward ? 1 : ids.length - 1)) % ids.length] });
+    };
+    const onDown = (e: KeyboardEvent) => {
+      if (isRecording()) return;
+      const { keys, chord, forward, back } = turn(e);
       // Shift added to the keys opens from the other end, unless another shortcut has that chord.
-      const reverse = back && chord.includes("Shift+") && !keys.includes("Shift+") && !SHORTCUTS.some(s => shortcutLabel(s.id) === chord);
+      const reverse = back && chord!.includes("Shift+") && !keys.includes("Shift+") && !SHORTCUTS.some(s => shortcutLabel(s.id) === chord);
       if (!forward && !reverse) return;
       take(e);
       const { entries, tabs, activeTabId } = propsRef.current;
@@ -73,6 +86,7 @@ export function TabSwitcher(props: Props) {
       // With nothing to hold down there is nothing to let go of.
       if (!keys.split("+").slice(0, -1).some(m => KEY_OF[m])) { if (!e.repeat) commit(selected); return; }
       update({ order, selected });
+      release.current = takeKeys(onList);
     };
     const onUp = (e: KeyboardEvent) => {
       const list = openRef.current;
@@ -82,7 +96,7 @@ export function TabSwitcher(props: Props) {
     window.addEventListener("keydown", onDown, true);
     window.addEventListener("keyup", onUp, true);
     window.addEventListener("blur", onBlur);
-    return () => { window.removeEventListener("keydown", onDown, true); window.removeEventListener("keyup", onUp, true); window.removeEventListener("blur", onBlur); };
+    return () => { release.current?.(); window.removeEventListener("keydown", onDown, true); window.removeEventListener("keyup", onUp, true); window.removeEventListener("blur", onBlur); };
   }, []);
 
   // A quick press must not flash the list.
