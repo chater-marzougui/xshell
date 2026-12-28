@@ -42,20 +42,20 @@ function open(activeTabId = "a", tabs = TABS) {
   return { host, render, selected, down, up, next, back, release, wait, rows, titles, current, list };
 }
 
-test("the list shows after 120 ms, newest first, with the tab before this one selected", () => {
+test("the list shows after 120 ms, in the order of the tab bar, with the next tab selected", () => {
   const { next, wait, list, titles, current, rows } = open("b");
   next();
   act(() => { vi.advanceTimersByTime(119); });
   expect(list()).toBeNull();
   act(() => { vi.advanceTimersByTime(1); });
-  expect(list()!.getAttribute("aria-label")).toBe("Recent tabs");
-  expect(titles()).toEqual(["Chat b", "Chat a", "Chat c"]);
-  expect(current()).toBe("Chat a");
-  expect(rows()[0].querySelector(".ts-row-sub")!.textContent).toBe("proj-b");
-  expect(rows()[0].querySelector("[role=status]")!.getAttribute("aria-label")).toBe("Needs your attention");
+  expect(list()!.getAttribute("aria-label")).toBe("Open tabs");
+  expect(titles()).toEqual(["Chat a", "Chat b", "Chat c"]);
+  expect(current()).toBe("Chat c");
+  expect(rows()[1].querySelector(".ts-row-sub")!.textContent).toBe("proj-b");
+  expect(rows()[1].querySelector("[role=status]")!.getAttribute("aria-label")).toBe("Needs your attention");
 });
 
-test("a quick press goes to the tab used before without a list", () => {
+test("a quick press goes to the next tab without a list", () => {
   const { next, release, wait, list, selected } = open();
   next();
   release();
@@ -64,7 +64,25 @@ test("a quick press goes to the tab used before without a list", () => {
   expect(selected.mock.calls).toEqual([["b"]]);
 });
 
-test("from Home the first press selects the most recent tab", () => {
+test("from the last tab it goes on with the first, and back from the first to the last", () => {
+  const { render, next, back, release, selected } = open("c");
+  next();
+  release();
+  render(TABS, "a");
+  back();
+  release();
+  expect(selected.mock.calls).toEqual([["a"], ["c"]]);
+});
+
+test("the time a tab was used changes nothing", () => {
+  const { next, wait, titles, current } = open("a", [tab("a", 1), tab("b", 2), tab("c", 9)]);
+  next();
+  wait();
+  expect(titles()).toEqual(["Chat a", "Chat b", "Chat c"]);
+  expect(current()).toBe("Chat b");
+});
+
+test("from Home the first press selects the first tab", () => {
   const { next, wait, current } = open("home");
   next();
   wait();

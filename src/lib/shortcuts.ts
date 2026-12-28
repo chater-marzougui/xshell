@@ -6,7 +6,7 @@ export interface ShortcutInfo { id: ShortcutId; label: string; group: "Everywher
 
 export const SHORTCUTS: ShortcutInfo[] = [
   { id: "quickActions", label: "Quick actions", group: "Everywhere", keys: "Ctrl+K" },
-  { id: "recentTab", label: "Go to the tab used before", group: "Everywhere", keys: "Ctrl+Tab" },
+  { id: "recentTab", label: "Go to the next tab", group: "Everywhere", keys: "Ctrl+Tab" },
   { id: "findFiles", label: "Find files", group: "Everywhere", keys: "Ctrl+Shift+P" },
   { id: "findFilesOutside", label: "Find files, outside the terminal", group: "Everywhere", keys: "Ctrl+P" },
   { id: "searchText", label: "Search text", group: "Everywhere", keys: "Ctrl+Shift+F" },

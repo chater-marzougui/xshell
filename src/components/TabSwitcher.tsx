@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { Layers } from "lucide-react";
 import { collectLeafIds } from "../layout";
 import { takeKeys } from "../lib/modalKeys";
-import { recentEntries } from "../lib/recentTabs";
 import { chordOf, isRecording, SHORTCUTS, shortcutLabel } from "../lib/shortcuts";
 import { groupStatus, type TabStatus } from "../lib/tabStatus";
 import type { ProjectSettings, Tab } from "../types";
@@ -20,7 +19,8 @@ interface Props {
 const KEY_OF: Record<string, string> = { Ctrl: "Control", Alt: "Alt", Cmd: "Meta" };
 const noShift = (chord: string) => chord.replace("Shift+", "");
 
-// Ctrl+Tab (unless changed): like Alt+Tab, hold the modifiers and let go on the tab to open.
+// Ctrl+Tab (unless changed) goes through the tabs in the order of the tab bar: hold the modifiers and
+// let go on the tab to open.
 export function TabSwitcher(props: Props) {
   const { entries, tabs, activeTabId, tabStatus, projectIcons, onSelect } = props;
   // The order is taken once, when the list opens.
@@ -77,10 +77,11 @@ export function TabSwitcher(props: Props) {
       const reverse = back && chord!.includes("Shift+") && !keys.includes("Shift+") && !SHORTCUTS.some(s => shortcutLabel(s.id) === chord);
       if (!forward && !reverse) return;
       take(e);
-      const { entries, tabs, activeTabId } = propsRef.current;
-      const order = recentEntries(entries, id => tabs.find(t => t.id === id)?.lastActiveAt ?? 0, activeTabId);
-      const selected = (reverse ? [...order].reverse() : order).find(id => id !== activeTabId);
-      if (!selected) return;
+      const { entries, activeTabId } = propsRef.current;
+      const order = entries.map(e => e.id);
+      const at = order.indexOf(activeTabId); // -1 on Home and in Settings
+      const selected = reverse ? order[at > 0 ? at - 1 : order.length - 1] : order[(at + 1) % order.length];
+      if (!selected || selected === activeTabId) return;
       // With nothing to hold down there is nothing to let go of.
       if (!keys.split("+").slice(0, -1).some(m => KEY_OF[m])) { if (!e.repeat) commit(selected); return; }
       update({ order, selected });
@@ -121,7 +122,7 @@ export function TabSwitcher(props: Props) {
       {shown && (
         // Keeps the focus in the terminal.
         <div className="tsw-overlay" onMouseDown={e => e.preventDefault()} onClick={() => update(null)}>
-          <div className="ts-dialog" role="listbox" aria-label="Recent tabs" onClick={e => e.stopPropagation()}>
+          <div className="ts-dialog" role="listbox" aria-label="Open tabs" onClick={e => e.stopPropagation()}>
             <div className="ts-list">
               {shown.ids.map(id => {
                 const { icon, title, subtitle, status } = lookOf(id);

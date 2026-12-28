@@ -106,9 +106,9 @@ test("on a Mac the tab keys and copy and paste are on Cmd", () => {
   expect(refusal("quickActions", "Alt+3")).toBeNull();
 });
 
-test("Ctrl+Tab goes to the tab used before, with Ctrl on a Mac too", () => {
+test("Ctrl+Tab goes to the next tab, with Ctrl on a Mac too", () => {
   const tabKey = { key: "Tab", code: "Tab", ctrlKey: true, shiftKey: false, altKey: false, metaKey: false };
   expect(matches("recentTab", tabKey, false)).toBe(true);
   expect(matches("recentTab", tabKey, true)).toBe(true);
-  expect(SHORTCUTS.find(s => s.id === "recentTab")).toMatchObject({ group: "Everywhere", label: "Go to the tab used before" });
+  expect(SHORTCUTS.find(s => s.id === "recentTab")).toMatchObject({ group: "Everywhere", label: "Go to the next tab" });
 });
