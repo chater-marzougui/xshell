@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Layers } from "lucide-react";
 import { collectLeafIds } from "../layout";
 import { recentEntries } from "../lib/recentTabs";
-import { chordOf, isRecording, shortcutLabel } from "../lib/shortcuts";
+import { chordOf, isRecording, SHORTCUTS, shortcutLabel } from "../lib/shortcuts";
 import { tabLabels } from "../lib/tabNames";
 import { groupStatus, type TabStatus } from "../lib/tabStatus";
 import type { ProjectSettings, Tab } from "../types";
@@ -62,11 +62,13 @@ export function TabSwitcher(props: Props) {
         update({ ...list, selected: ids[(i + (forward ? 1 : ids.length - 1)) % ids.length] });
         return;
       }
-      if (!forward) return;
+      // Shift added to the keys opens from the other end, unless another shortcut has that chord.
+      const reverse = back && chord.includes("Shift+") && !keys.includes("Shift+") && !SHORTCUTS.some(s => shortcutLabel(s.id) === chord);
+      if (!forward && !reverse) return;
       take(e);
       const { entries, tabs, activeTabId } = propsRef.current;
       const order = recentEntries(entries, id => tabs.find(t => t.id === id)?.lastActiveAt ?? 0, activeTabId);
-      const selected = order.find(id => id !== activeTabId);
+      const selected = (reverse ? [...order].reverse() : order).find(id => id !== activeTabId);
       if (!selected) return;
       // With nothing to hold down there is nothing to let go of.
       if (!keys.split("+").slice(0, -1).some(m => KEY_OF[m])) { if (!e.repeat) commit(selected); return; }

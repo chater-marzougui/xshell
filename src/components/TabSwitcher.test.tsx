@@ -201,3 +201,43 @@ test("switched off, Ctrl+Tab is left alone", () => {
   wait();
   expect(list()).toBeNull();
 });
+
+test("Ctrl+Shift+Tab opens from the end, and the terminal doesn't get it", () => {
+  const { back, wait, current, release, selected } = open();
+  const terminal = vi.fn();
+  const input = document.body.appendChild(document.createElement("textarea"));
+  input.addEventListener("keydown", terminal);
+  const ev = new KeyboardEvent("keydown", { key: "Tab", ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true });
+  act(() => { input.dispatchEvent(ev); });
+  wait();
+  expect(ev.defaultPrevented).toBe(true);
+  expect(terminal).not.toHaveBeenCalled();
+  expect(current()).toBe("Chat c");
+  back();
+  expect(current()).toBe("Chat b");
+  release();
+  expect(selected.mock.calls).toEqual([["b"]]);
+});
+
+test("with no tab to go to, the Shift chord is still taken", () => {
+  const { back, wait, list } = open("a", [TABS[0]]);
+  expect(back().defaultPrevented).toBe(true);
+  wait();
+  expect(list()).toBeNull();
+});
+
+test("keys chosen with Shift are not opened without it", () => {
+  setShortcuts({ recentTab: "Ctrl+Shift+J" });
+  const { down, wait, list } = open();
+  expect(down("j", { ctrlKey: true }).defaultPrevented).toBe(false);
+  wait();
+  expect(list()).toBeNull();
+});
+
+test("a Shift variant that another shortcut uses is left to it", () => {
+  setShortcuts({ recentTab: "Ctrl+P", findFilesOutside: null });
+  const { down, wait, list } = open();
+  expect(down("P", { ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(false);
+  wait();
+  expect(list()).toBeNull();
+});
