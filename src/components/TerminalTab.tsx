@@ -27,6 +27,7 @@ import { formatPaths } from "../lib/terminalPaths";
 import { DROP_PATHS_EVENT } from "../lib/pathDrag";
 import { tabName } from "../lib/tabNames";
 import { shells, typeWhenStarted } from "../lib/runCommands";
+import { useBranchQuestion } from "../hooks/useBranchQuestion";
 import { useGitRepos } from "../hooks/useGitRepos";
 import { whileVisible } from "../lib/whileVisible";
 import { trackProgramStatus, type LiveState } from "../lib/programStatus";
@@ -853,16 +854,9 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
     setCheckoutError(null);
   }, []);
 
-  // Switch to `branch`. When the working tree is dirty we ask for confirmation up front —
-  // git itself may still allow the switch (non-conflicting changes), but the user wanted the
-  // typical safety prompt. On failure we surface git's stderr verbatim.
-  const handleCheckout = useCallback(async (branch: string) => {
+  // Switch to `branch`. On failure we surface git's stderr verbatim.
+  const switchBranch = useCallback(async (branch: string) => {
     if (!gitCwd || checkoutInFlight) return;
-    const dirty = (gitStatus?.files.length || 0) > 0;
-    if (dirty) {
-      const ok = window.confirm(`You have uncommitted changes. Switch to "${branch}" anyway?\n\nGit will refuse the switch if any of those changes would be overwritten by the target branch.`);
-      if (!ok) return;
-    }
     setCheckoutInFlight(true);
     try {
       await invoke("git_checkout", { cwd: gitCwd, branch });
@@ -875,7 +869,17 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
     } finally {
       setCheckoutInFlight(false);
     }
-  }, [gitCwd, checkoutInFlight, gitStatus, fetchGitStatus, showCheckoutError, dismissCheckoutError]);
+  }, [gitCwd, checkoutInFlight, fetchGitStatus, showCheckoutError, dismissCheckoutError]);
+
+  // When the working tree is dirty we ask up front — git itself may still allow the switch
+  // (non-conflicting changes), but the user wanted the typical safety prompt.
+  const branchQuestion = useBranchQuestion(switchBranch, () => terminalRef.current?.focus());
+  const handleCheckout = (branch: string) => {
+    if (!gitCwd || checkoutInFlight) return;
+    if (!gitStatus?.files.length) { switchBranch(branch); return; }
+    setBranchDropdown(null);
+    branchQuestion.ask(branch);
+  };
 
   // Seed the known-ids set once per tab-session attachment. Any jsonl present now is
   // "pre-existing" and won't be flagged as a fork of us. Runs async; checkBranch gates
@@ -1347,6 +1351,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
           onClose={() => setBranchDropdown(null)}
         />
       )}
+      {branchQuestion.question}
     </div>
   );
 }
