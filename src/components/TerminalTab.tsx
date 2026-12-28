@@ -38,7 +38,8 @@ import { blobToBase64 } from "../lib/blob";
 import { sketchOnImage } from "../lib/sketchPicture";
 import { fileIconUrl, plainFolderIconUrl } from "../lib/fileIcons";
 import "@xterm/xterm/css/xterm.css";
-import { detectMonoFontFamily, ensureMonoFontsLoaded } from "../lib/fonts";
+import { showFont } from "../lib/fonts";
+import { useAppearance } from "../lib/appearance";
 import type { Tab, GitStatus, GitFile, GitCommit, BranchInfo, SessionInfo, GitBranch as GitBranchEntry } from "../types";
 import { getShellById } from "../shells";
 import { AGENTS } from "../agents";
@@ -434,7 +435,6 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
     const links = linksRef.current = linkClicks();
     const term = createTerminal({
       theme: paletteFor(theme, terminalBgColor),
-      fontFamily: detectMonoFontFamily(),
       fontWeight: terminalFontWeight,
       fontWeightBold: Math.min(MAX_FONT_WEIGHT, terminalFontWeight + BOLD_OFFSET),
       fontSize: defaultFontSizeRef.current,
@@ -561,11 +561,11 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
     // dimensions on spawn. Claude's Ink-based TUI then renders to that smaller box and
     // doesn't fully redraw until a real SIGWINCH (e.g. when the user resizes the window).
     // This is the "first render is too small" bug specific to xterm.js + ink CLIs.
-    // Gate the first fit on the bundled font being ready too — measuring the cell against a
-    // fallback metric and then swapping to JetBrains Mono would resize claude's TUI mid-boot.
+    // Gate the first fit on the font being set too — measuring the cell against a
+    // fallback metric and then swapping to the font would resize claude's TUI mid-boot.
     let disposed = false;
     let firstSize: ResizeObserver | undefined;
-    Promise.all([loadZoom(tabRef.current.id, defaultFontSizeRef.current), ensureMonoFontsLoaded()]).then(([size]) => {
+    Promise.all([loadZoom(tabRef.current.id, defaultFontSizeRef.current), showFont(term)]).then(([size]) => {
       fontSizeRef.current = size;
       term.options.fontSize = size;
       const el = containerRef.current;
@@ -754,6 +754,13 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
     term.options.fontWeight = terminalFontWeight as any;
     term.options.fontWeightBold = Math.min(MAX_FONT_WEIGHT, terminalFontWeight + BOLD_OFFSET) as any;
   }, [terminalFontWeight]);
+
+  // A font chosen in Settings applies at once. The WebGL atlas holds glyphs of the old one.
+  const { font } = useAppearance();
+  useEffect(() => {
+    const term = terminalRef.current;
+    if (term) showFont(term, () => { webglAddonRef.current?.clearTextureAtlas(); requestAnimationFrame(() => fitAddonRef.current?.fit()); });
+  }, [font]);
 
   // Live-toggle the WebGL renderer when the user flips the setting without recreating the
   // terminal. Without the addon, rendering is back to the default DOM renderer.
