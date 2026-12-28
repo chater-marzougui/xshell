@@ -14,6 +14,8 @@
 
 </div>
 
+> **This is a personal fork** of [xshell-sh/xshell](https://github.com/xshell-sh/xshell), based on its version 1.5.0. It keeps everything the original does and adds the features under [Added in this fork](#added-in-this-fork). It is used every day on Windows; the additions have not been tried on macOS or Linux.
+
 > Independent project. Not affiliated with, endorsed by, or a product of Anthropic, OpenAI, Anysphere, Google, or any other agent vendor. xshell reads the session files written by the official agent CLIs (`claude`, `codex`, `cursor-agent`, `opencode`, `agy`) and spawns them as subprocesses. All product names, logos, and brands are trademarks of their respective owners.
 
 ## Preview
@@ -58,47 +60,104 @@ More agents are on the way — the registry is built to grow.
 
 ## Features
 
-- 🗂️ **Sidebar with every project** your agents have touched. Pin, group, drag-and-drop.
-- 📜 **One-click session resume** with full history per project.
-- 💻 **Real terminals**, splittable side-by-side. [xterm.js](https://xtermjs.org) + native PTYs.
-- 🌿 **Live branch and worktree awareness** in the sidebar.
-- 🧩 **Context tree** for skills, agents, plugins, MCP servers, hooks, slash commands, and CLAUDE.md.
-- 📊 **Cost, context, and rate-limit tracking** per session and across your account.
-- 🪶 **Inline git panel** with diff counts and staging.
+### From the original xshell
 
-Built with Tauri 2 and Rust. Native on Windows, macOS, and Linux.
+**Projects and sessions**
+- Sidebar with every project your agents have touched: add, group into folders, reorder, give them an icon, color and name.
+- Resume any past session with one click. Sort sessions into folders.
+- Quick actions (`Ctrl+K`): jump to a tab, start a chat or open a shell.
+
+**Terminals**
+- Real terminals ([xterm.js](https://xtermjs.org) and native PTYs) for agents and plain shells: PowerShell, cmd, Git Bash and others.
+- Split view: drag a tab onto another, up to 8 panes in a group.
+- Zoom per tab, paste images, GPU rendering, light and dark theme.
+
+**Beside the terminal**
+- File list of the project.
+- Git panel: changed files, stage, unstage, discard, history, and switching branches.
+- Context tree: skills, agents, plugins, MCP servers, hooks, slash commands, memories and `CLAUDE.md`.
+
+**Numbers**
+- Cost, tokens, context and rate limits, per session, per project and per day, where the agent records them.
+
+### Added in this fork
+
+**Files**
+- **File viewer** beside the terminal, with tabs, highlighted code and find in file. It follows the file while an agent changes it.
+- **Edit and save** (`Ctrl+E`, `Ctrl+S`). Line endings and encoding stay as they were. If an agent changes the same file, you choose which version to keep. Nothing with unsaved text closes without asking.
+- **Rendered or source** (`Ctrl+Shift+V`) for Markdown, HTML, SVG, CSV, Mermaid and Jupyter notebooks. PDFs open too. Scripts in previews are off.
+- **Find files** by name (`Ctrl+Shift+P`) and **search text** (`Ctrl+Shift+F`) with match case, whole word, regular expressions, and files to include or leave out. Files in `.gitignore` are skipped unless you ask for them.
+- **Open in an editor**: VS Code, Cursor, Windsurf or VSCodium, at the same line.
+
+**Working with agents**
+- **Add to the prompt** (`Ctrl+L`): a file, or only the selected lines. Or drag files into the terminal.
+- **Clickable paths and links** in the terminal, with `Ctrl+click`.
+- **Search past chats** by what was said in them.
+- **Sketch pad** (`Ctrl+Shift+D`): draw, or draw on an image, and hand it to the agent. Agents can draw back.
+- **Live status** on each tab for Claude Code, Codex and opencode, with 8 pixel animations while they work: flame, pan, potion, rocket, hammer, cup, Kamehameha and Rasengan.
+- **Windows notifications** when an agent finishes or needs you, and a **number on the taskbar icon**.
+- **The PC stays awake** while an agent works, and xshell **asks before closing**.
+
+**Git**
+- **Review changes piece by piece**: stage a single change, or add its lines to the prompt.
+- **Commit, push and pull** from the panel. An agent can write the commit message.
+- **"New commits, pull?"** when the remote has something new. Your uncommitted work is kept.
+- **Several repositories** in one project folder.
+
+**Tabs and shells**
+- **Run buttons** for each project: your own commands, and the scripts in `package.json`.
+- **Rename and pin tabs.** Pinned tabs open again after a restart.
+- **`Ctrl+Tab`** goes through the tabs in order, **`Alt+1` to `Alt+9`** go straight to one.
+- **Connect with SSH** to the hosts in your `~/.ssh/config`.
+- **Find in the terminal** (`F3`).
+- **Leftover programs**: when a closed tab leaves a dev server running, xshell asks whether to stop it.
+- **Change the shortcuts** in Settings → Shortcuts.
+
+**Fixes and speed**
+- Much less memory with many tabs open, and long chats load only what is new.
+- A tab shows when its program ended, and with which code.
+- Safer opening of links, git paths with spaces and accents, titles of newer Codex sessions, and many smaller fixes.
+
+Most additions can be turned off in Settings. Not every agent reports everything: Cursor and Antigravity have no live status, for example.
+
+## Shortcuts
+
+All of these except `Alt+1` to `Alt+9` can be changed or turned off.
+
+| Keys | Action |
+| --- | --- |
+| `Ctrl+K` | Quick actions |
+| `Ctrl+Tab`, `Ctrl+Shift+Tab` | Next tab, previous tab |
+| `Alt+1` to `Alt+9` | Go to a tab |
+| `Ctrl+Shift+P` | Find files (`Ctrl+P` outside the terminal) |
+| `Ctrl+Shift+F` | Search text |
+| `Ctrl+Shift+D` | Open a sketch |
+| `Ctrl+F` | Find in file |
+| `F3` | Find in terminal |
+| `Ctrl+L` | Add to the prompt |
+| `Ctrl+E`, `Ctrl+S` | Edit the open file, save it |
+| `Ctrl+Shift+V` | Switch between rendered and source |
 
 ## Install
 
-The fastest way — one line, works everywhere:
-
-**Windows (PowerShell)**
+**This fork** has no ready-made download. Build it with [Node.js](https://nodejs.org/), [Rust](https://rustup.rs/) and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/):
 
 ```powershell
-irm https://xshell.sh/install.ps1 | iex
+git clone -b feat/file-viewer-search https://github.com/chater-marzougui/xshell.git
+cd xshell
+npm install
+npm run personal:build
 ```
 
-**macOS / Linux**
+The program is then `src-tauri/target/release/xshell-personal.exe` on Windows. The first build takes some minutes, later ones about one. This build never updates itself, so the original can't replace it.
 
-```bash
-curl -fsSL https://xshell.sh/install.sh | bash
-```
-
-The script downloads the right binary for your platform from the [latest GitHub release](https://github.com/xshell-sh/xshell/releases/latest) into `~/.xshell/bin/`, drops a Start Menu / `.desktop` entry, adds itself to `PATH`, and launches the app. Re-run the same command to update.
-
-### Or download an installer directly
-
-| Platform | File |
-| --- | --- |
-| Windows | `xshell_<version>_x64_en-US.msi` or `xshell_<version>_x64-setup.exe` |
-| macOS | `xshell_<version>_universal.dmg` |
-| Linux | `xshell_<version>_amd64.deb`, `xshell-<version>-1.x86_64.rpm`, or `xshell_<version>_amd64.AppImage` |
+**The original**, without the additions, is on [xshell.sh](https://xshell.sh) and in its [releases](https://github.com/xshell-sh/xshell/releases/latest).
 
 At least one [supported agent CLI](#supported-agents) must be installed and on `PATH`.
 
 ## Contributing
 
-Issues and pull requests welcome. See [CONTRIBUTING.md](./CONTRIBUTING.md) for development setup, project structure, and PR guidelines.
+See [CONTRIBUTING.md](./CONTRIBUTING.md) for the development setup and project structure.
 
 ## License
 
