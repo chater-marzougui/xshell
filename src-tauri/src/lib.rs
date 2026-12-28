@@ -1532,8 +1532,12 @@ fn link_address(url: &str) -> Result<String, String> {
     use percent_encoding::{utf8_percent_encode, AsciiSet, CONTROLS};
     const UNSAFE: &AsciiSet = &CONTROLS.add(b' ').add(b'"').add(b'\\').add(b'<').add(b'>').add(b'`');
     let starts = |scheme: &str| url.get(..scheme.len()).map_or(false, |s| s.eq_ignore_ascii_case(scheme));
-    if starts("http://") || starts("https://") { return Ok(url.to_string()); }
-    // Windows puts the address in the command line of the mail program, where a quote would end it.
+    // Windows puts the address in the command line of a program, where a quote would end it.
+    // Letters outside ASCII stay in a web address: they may be the name of the host.
+    if starts("http://") || starts("https://") {
+        let mut buf = [0; 4];
+        return Ok(url.chars().map(|c| if c.is_ascii() || c.is_control() { utf8_percent_encode(c.encode_utf8(&mut buf), UNSAFE).to_string() } else { c.to_string() }).collect());
+    }
     if starts("mailto:") { return Ok(utf8_percent_encode(url, UNSAFE).to_string()); }
     Err("only http(s) and mailto links are allowed".into())
 }
@@ -3582,6 +3586,9 @@ mod tests {
         assert_eq!(link_address("https://a.b/?x=1&y=2").unwrap(), "https://a.b/?x=1&y=2");
         assert_eq!(link_address("HTTP://a.b").unwrap(), "HTTP://a.b");
         assert_eq!(link_address("mailto:a@b.c?subject=Hi%20you&body=x").unwrap(), "mailto:a@b.c?subject=Hi%20you&body=x");
+        // The browser's command line too.
+        assert_eq!(link_address("https://a.b/x y\" --run C:\\x\n").unwrap(), "https://a.b/x%20y%22%20--run%20C:%5Cx%0A");
+        for url in ["https://a.b/%20%22?q='x'&y=[1]#é|^", "https://é.fr/ü?ñ=日本", "http://u:p@a.b:80/~x;v=1,2/(a)*!$+@"] { assert_eq!(link_address(url).unwrap(), url); }
         // Windows puts the address in the command line of the mail program.
         assert_eq!(link_address("mailto:a@b.c\" --run C:\\x\n").unwrap(), "mailto:a@b.c%22%20--run%20C:%5Cx%0A");
         for url in ["file:///C:/a.exe", "javascript:x", "mailto", "ms-settings:display", "tel:1", "C:\\a.exe", " mailto:a@b.c", ""] { assert!(link_address(url).is_err(), "{url}"); }
