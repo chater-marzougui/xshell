@@ -42,7 +42,8 @@ import { detectMonoFontFamily, ensureMonoFontsLoaded } from "../lib/fonts";
 import type { Tab, GitStatus, GitFile, GitCommit, BranchInfo, SessionInfo, GitBranch as GitBranchEntry } from "../types";
 import { getShellById } from "../shells";
 import { AGENTS } from "../agents";
-import type { ThemeMode } from "./SettingsView";
+import { useActiveTheme } from "../hooks/useTheme";
+import { terminalBackground, terminalPalette, type ThemeKind } from "../lib/themes";
 
 const DEFAULT_FONT_SIZE = 14;
 const MIN_FONT_SIZE = 8;
@@ -58,76 +59,6 @@ const MAX_FONT_WEIGHT = 900;
 // Mirrors MAX_DROPPED_FILE_BYTES in src-tauri/src/lib.rs — checked here too so an
 // oversized clipboard image/drop never even gets read and base64-encoded.
 const MAX_DROPPED_FILE_BYTES = 25 * 1024 * 1024;
-
-// Default xterm bg per app theme. Exported so SettingsView's "Reset" button can fall
-// back to the right shade per theme, and so App.tsx can detect "user is on default"
-// vs "user picked a custom color" when migrating an existing terminalBgColor across themes.
-export const DARK_TERM_BG = "#1c1c1b";
-export const LIGHT_TERM_BG = "#faf9f5";
-
-// Two complete xterm palettes that pair with the app's dark/light themes. The brand
-// (cursor, terracotta-as-yellow, selection wash) is constant across themes — it's the
-// surface and ink that flip. ANSI "white" maps to a dark gray on the light palette so
-// `echo "white text"` doesn't disappear into the parchment background.
-const DARK_PALETTE = {
-  background: DARK_TERM_BG,
-  foreground: "#faf9f5",
-  cursor: "#c96442",
-  cursorAccent: "#141413",
-  selectionBackground: "rgba(201, 100, 66, 0.3)",
-  selectionForeground: "#faf9f5",
-  black: "#30302e",
-  red: "#b53333",
-  green: "#4a9968",
-  yellow: "#c96442",
-  blue: "#3898ec",
-  magenta: "#9a6dd7",
-  cyan: "#4a9999",
-  white: "#b0aea5",
-  brightBlack: "#5e5d59",
-  brightRed: "#d97757",
-  brightGreen: "#6cc088",
-  brightYellow: "#d97757",
-  brightBlue: "#5ab0f0",
-  brightMagenta: "#b088e0",
-  brightCyan: "#6cc0c0",
-  brightWhite: "#faf9f5",
-} as const;
-
-const LIGHT_PALETTE = {
-  background: LIGHT_TERM_BG,
-  foreground: "#141413",
-  cursor: "#c96442",
-  cursorAccent: "#faf9f5",
-  selectionBackground: "rgba(201, 100, 66, 0.22)",
-  selectionForeground: "#141413",
-  black: "#141413",
-  red: "#b53333",
-  green: "#3d7a52",
-  yellow: "#c96442",
-  blue: "#2a7cc9",
-  magenta: "#7a52b5",
-  cyan: "#377a7a",
-  white: "#5e5d59",
-  brightBlack: "#87867f",
-  brightRed: "#d97757",
-  brightGreen: "#4a9968",
-  brightYellow: "#b35538",
-  brightBlue: "#3898ec",
-  brightMagenta: "#9a6dd7",
-  brightCyan: "#4a9999",
-  brightWhite: "#141413",
-} as const;
-
-function paletteFor(theme: ThemeMode, bgOverride: string) {
-  const base = theme === "light" ? LIGHT_PALETTE : DARK_PALETTE;
-  // The user's saved bg only overrides if it's a real custom pick — i.e. not one of the
-  // two known theme defaults. That way, users who never touched the picker get the right
-  // shade automatically when they flip themes; users who chose, say, solarized #002b36
-  // keep their pick on both themes.
-  const isThemeDefault = bgOverride === DARK_TERM_BG || bgOverride === LIGHT_TERM_BG;
-  return isThemeDefault ? base : { ...base, background: bgOverride };
-}
 
 async function loadZoom(tabId: string, fallback: number): Promise<number> {
   try {
@@ -170,7 +101,7 @@ interface TerminalTabProps {
   // hidden (parking div / inactive group leaf). When false (legacy behavior), spawn waits
   // until the host has non-zero dimensions — i.e. until the user actually clicks the tab.
   eagerInit: boolean;
-  theme: ThemeMode;
+  theme: ThemeKind;
   // Encoded project dir name (e.g. `C--Users-foo-app`) so we can fetch session stats from
   // `~/.claude/projects/<encoded>/<id>.jsonl`. Empty when the project hasn't been seen by
   // claude yet — in that case the cost/context strip falls back to the project path.
@@ -232,6 +163,9 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
   const linksRef = useRef<LinkClicks | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
   const webglAddonRef = useRef<WebglAddon | null>(null);
+  const look = useActiveTheme();
+  // The terminal's colors: the theme's, over the background the user may have picked.
+  const palette = useMemo(() => terminalBackground(terminalPalette(look.theme, look.accent), terminalBgColor), [look, terminalBgColor]);
   const webglRef = useRef<ReturnType<typeof whileVisible> | null>(null);
   const [_error, setError] = useState<string | null>(null);
   const tabRef = useRef(tab);
@@ -433,7 +367,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
     };
     const links = linksRef.current = linkClicks();
     const term = createTerminal({
-      theme: paletteFor(theme, terminalBgColor),
+      theme: palette,
       fontFamily: detectMonoFontFamily(),
       fontWeight: terminalFontWeight,
       fontWeightBold: Math.min(MAX_FONT_WEIGHT, terminalFontWeight + BOLD_OFFSET),
@@ -767,13 +701,12 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
     requestAnimationFrame(() => fitAddonRef.current?.fit());
   }, [showGitPanel, showFilePanel, gitPanelWidth]);
 
-  // Live-update the full xterm palette whenever the app theme or the user's bg-override
-  // changes. Using `paletteFor` keeps the brand-relative colors (cursor, ANSI) consistent
-  // with whichever theme is active without firing a full terminal teardown.
+  // Live-update the full xterm palette when the theme or the picked background changes, without
+  // tearing the terminal down.
   useEffect(() => {
     if (!terminalRef.current) return;
-    terminalRef.current.options.theme = paletteFor(theme, terminalBgColor);
-  }, [theme, terminalBgColor]);
+    terminalRef.current.options.theme = palette;
+  }, [palette]);
 
   // A stable key for a file entry: `path|staged|unstaged`. Any character change ("M"→"A",
   // or a new file appearing) yields a new key, which is how we detect "something changed".
@@ -1180,7 +1113,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
         <div
           className={`terminal-container ${openFiles.active ? "with-viewer" : ""}`}
           ref={containerRef}
-          style={{ background: paletteFor(theme, terminalBgColor).background }}
+          style={{ background: palette.background }}
         >
           {findSeq > 0 && terminalRef.current && <TerminalFind terminal={terminalRef.current} focusSeq={findSeq} onClose={() => { setFindSeq(0); terminalRef.current?.focus(); }} />}
           {isInitializing && (
