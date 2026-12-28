@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { dropTab, getDraft, setDraft } from "../lib/drafts";
-import { closeFile, openFile, renameFile, type OpenFiles } from "../lib/openFiles";
+import { closeFile, openFile, type OpenFiles } from "../lib/openFiles";
 import { useOpenFiles } from "./useOpenFiles";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -61,16 +61,15 @@ test("the changes of a file can be closed without a question about the file", ()
   expect(files()).toEqual(["a"]);
 });
 
-test("a renamed file keeps its unsaved text", () => {
-  change(s => openFile(s, "a", { keep: true }));
-  write("a");
+test("a sketch is renamed at once, a file with unsaved text only after a question", () => {
+  change(s => openFile(s, "a", { keep: true, sketch: true }));
   act(() => out.renameOpenFile("a", "b"));
   expect(dialog()).toBeNull();
   expect(files()).toEqual(["b"]);
-  expect(getDraft("t", "b")!.text).toBe("mine");
-  // Renamed by a way that knows nothing of drafts: asked, not lost.
-  change(s => renameFile(s, "b", "c"));
+  write("b");
+  act(() => out.renameOpenFile("b", "c"));
   expect(dialog()).not.toBeNull();
+  expect(files()).toEqual(["b"]);
 });
 
 test("two changes at once build on each other", () => {

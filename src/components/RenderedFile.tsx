@@ -4,6 +4,7 @@
 
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { baseName } from "../lib/closing";
 import { parseCsv } from "../lib/csv";
 import { parseDrawing } from "../lib/drawing";
 import { hasSource, resolveAddress, type Rendering } from "../lib/fileViews";
@@ -25,7 +26,6 @@ interface Props {
 }
 type Place = Pick<Props, "path" | "root" | "theme">;
 
-const baseName = (p: string) => p.split(/[\\/]/).pop() || p;
 const svgAddress = (svg: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 const readImage = (path: string) => invoke<string>("read_image_base64", { path });
 

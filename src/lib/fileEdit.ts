@@ -7,7 +7,7 @@ import { getDraft, setDraft, type DiskText, type Draft, type Format } from "./dr
 
 export interface TextView { kind: "text"; text: string; version: string; editable: boolean; reason: string | null; eol: "lf" | "crlf" | "mixed"; encoding: Format["encoding"] }
 
-export const toLf = (text: string) => text.replace(/\r\n?/g, "\n");
+const toLf = (text: string) => text.replace(/\r\n?/g, "\n");
 export const isDirty = (d: Draft) => d.text !== d.original;
 // A changed file needs an answer first: saving over it would only be refused.
 export const canSave = (d: Draft) => !d.saving && (!!d.gone || (isDirty(d) && !d.theirs));

@@ -5,13 +5,13 @@ import { EditBar } from "./EditBar";
 import { EditorButton } from "./OpenInEditor";
 import type { EditorApi, EditorMemory } from "./CodeEditor";
 import { getDraft, subscribe } from "../lib/drafts";
-import { diskOf, isDirty, keepMine, saveDraft, seeDisk, startEdit, stopEdit, takeTheirs, typed, type TextView } from "../lib/fileEdit";
+import { canSave, diskOf, isDirty, keepMine, saveDraft, seeDisk, startEdit, stopEdit, takeTheirs, typed, type TextView } from "../lib/fileEdit";
 import { firstVisibleLine } from "../lib/editors";
 import { hasSource, renderingFor } from "../lib/fileViews";
 import { findInText, type TextMatch } from "../lib/findInText";
 import { codeChunks, highlightLines, langForPath } from "../lib/highlight";
 import type { OpenFiles } from "../lib/openFiles";
-import { matches, useShortcuts, withKeys, type ShortcutId } from "../lib/shortcuts";
+import { matches as isShortcut, useShortcuts, withKeys, type ShortcutId } from "../lib/shortcuts";
 import { isImagePath } from "../lib/sketch";
 
 const RenderedFile = lazy(() => import("./RenderedFile"));
@@ -272,7 +272,7 @@ export function FileBody({ tab, memory, onKeep, path, rootPath, target, visible,
   useEffect(() => {
     if (!visible) return;
     const onKey = (e: KeyboardEvent) => {
-      const id = KEYS.find(id => matches(id, e));
+      const id = KEYS.find(id => isShortcut(id, e));
       if (!id || !actions.current[id]) return;
       const from = e.target instanceof Element ? e.target : document.body;
       const tab = rootRef.current?.closest(".terminal-wrapper") ?? rootRef.current;
@@ -296,7 +296,7 @@ export function FileBody({ tab, memory, onKeep, path, rootPath, target, visible,
   return (
     <div className="file-body" ref={rootRef} tabIndex={-1} onKeyDownCapture={e => {
       // Before the editor, which has keys of its own.
-      const act = matches("findInFile", e) && canFind ? openFind : matches("addToPrompt", e) ? () => onAddToPrompt(selection) : null;
+      const act = isShortcut("findInFile", e) && canFind ? openFind : isShortcut("addToPrompt", e) ? () => onAddToPrompt(selection) : null;
       if (act) { e.preventDefault(); e.stopPropagation(); act(); }
     }}>
       <div className="file-bar">
@@ -317,7 +317,7 @@ export function FileBody({ tab, memory, onKeep, path, rootPath, target, visible,
         <button onClick={() => invoke("reveal_in_explorer", { path }).catch(() => {})} title="Reveal in folder"><FolderOpen size={13} /></button>
       </div>
       {draft && (
-        <EditBar dirty={isDirty(draft)} state={draft.gone ? "deleted" : draft.theirs ? "changed" : "ok"} mixed={draft.mixed ? draft.format?.eol : null} error={draft.error} saving={!!draft.saving}
+        <EditBar canSave={canSave(draft)} state={draft.gone ? "deleted" : draft.theirs ? "changed" : "ok"} mixed={draft.mixed ? draft.format?.eol : null} error={draft.error} saving={!!draft.saving}
           onSave={save} onDone={draft.editing ? done : undefined} onKeepMine={() => keepMine(tab, path)} onUseNew={() => takeTheirs(tab, path)} />
       )}
       {error && !draft?.gone && <div className="file-notice file-notice-error">{view || draft ? "This file can no longer be read. Showing the last version." : `This file can't be opened: ${error}`}</div>}

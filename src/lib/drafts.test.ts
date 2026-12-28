@@ -1,5 +1,5 @@
 import { beforeEach, expect, test, vi } from "vitest";
-import { dropTab, getDraft, moveDraft, setDraft, subscribe, unsaved } from "./drafts";
+import { dropTab, getDraft, setDraft, subscribe, unsaved } from "./drafts";
 
 const draft = (text: string, original = "old") => ({ text, base: "1-3", original });
 beforeEach(() => { for (const tab of ["t1", "t2"]) dropTab(tab); });
@@ -55,12 +55,4 @@ test("subscribers hear every change until they leave", () => {
   leave();
   setDraft("t1", "/a", draft("one"));
   expect(heard).toHaveBeenCalledTimes(4);
-});
-
-test("a renamed file takes its draft along", () => {
-  setDraft("t", "a", { text: "x", base: "1", original: "" });
-  moveDraft("t", "a", "b");
-  moveDraft("t", "gone", "c");
-  expect(unsaved("t")).toEqual([{ tab: "t", path: "b" }]);
-  dropTab("t");
 });

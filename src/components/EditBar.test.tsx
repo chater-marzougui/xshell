@@ -10,7 +10,7 @@ afterEach(() => { document.body.innerHTML = ""; });
 function mount(props: Partial<ComponentProps<typeof EditBar>> = {}) {
   const calls = { onSave: vi.fn(), onDone: vi.fn(), onKeepMine: vi.fn(), onUseNew: vi.fn() };
   const root = createRoot(document.body.appendChild(document.createElement("div")));
-  const show = (next: Partial<ComponentProps<typeof EditBar>>) => act(() => root.render(<EditBar dirty={false} state="ok" {...calls} {...next} />));
+  const show = (next: Partial<ComponentProps<typeof EditBar>>) => act(() => root.render(<EditBar canSave={false} state="ok" {...calls} {...next} />));
   show(props);
   const button = (text: string) => [...document.querySelectorAll("button")].find(b => b.textContent === text);
   const notices = () => document.querySelector("[role=status]")!.textContent;
@@ -23,13 +23,13 @@ test("Save works only with something to save; Done always", () => {
   expect(bar.notices()).toBe("");
   act(() => bar.button("Done")!.click());
   expect(bar.onDone).toHaveBeenCalledTimes(1);
-  bar.show({ dirty: true });
+  bar.show({ canSave: true });
   act(() => bar.button("Save")!.click());
   expect(bar.onSave).toHaveBeenCalledTimes(1);
 });
 
 test("a file changed meanwhile asks which version to keep before it can be saved", () => {
-  const bar = mount({ dirty: true, state: "changed" });
+  const bar = mount({ state: "changed" });
   expect(bar.notices()).toBe("This file was changed by another program.");
   expect(bar.button("Save")!.disabled).toBe(true);
   act(() => bar.button("Keep my version")!.click());
@@ -37,13 +37,13 @@ test("a file changed meanwhile asks which version to keep before it can be saved
   expect(bar.onUseNew).not.toHaveBeenCalled();
   act(() => bar.button("Use the new version")!.click());
   expect(bar.onUseNew).toHaveBeenCalledTimes(1);
-  bar.show({ dirty: true });
+  bar.show({ canSave: true });
   expect(bar.button("Keep my version")).toBeUndefined();
   expect(bar.button("Use the new version")).toBeUndefined();
 });
 
 test("a deleted file can be saved again, even without a change", () => {
-  const bar = mount({ state: "deleted" });
+  const bar = mount({ state: "deleted", canSave: true });
   expect(bar.notices()).toBe("This file was deleted. Save creates it again.");
   act(() => bar.button("Save")!.click());
   expect(bar.onSave).toHaveBeenCalledTimes(1);
@@ -62,22 +62,22 @@ test("mixed line endings are announced with the one that will be used", () => {
 });
 
 test("a failed save is an alert, and Save can be tried again", () => {
-  const bar = mount({ dirty: true, error: "The disk is full" });
+  const bar = mount({ canSave: true, error: "The disk is full" });
   expect(document.querySelector("[role=alert]")!.textContent).toBe("The disk is full");
   expect(bar.button("Save")!.disabled).toBe(false);
-  bar.show({ dirty: true, error: null });
+  bar.show({ canSave: true, error: null });
   expect(document.querySelector("[role=alert]")).toBeNull();
 });
 
 test("nothing can be saved or replaced twice while a save runs", () => {
-  const bar = mount({ dirty: true, state: "changed", saving: true });
+  const bar = mount({ state: "changed", saving: true });
   for (const name of ["Saving…", "Keep my version", "Use the new version"]) expect(bar.button(name)!.disabled).toBe(true);
   bar.show({ state: "deleted", saving: true });
   expect(bar.button("Saving…")!.disabled).toBe(true);
 });
 
 test("with the editor closed there is no Done, but still Save", () => {
-  const bar = mount({ dirty: true, onDone: undefined });
+  const bar = mount({ canSave: true, onDone: undefined });
   expect(bar.button("Done")).toBeUndefined();
   expect(bar.button("Save")!.disabled).toBe(false);
 });

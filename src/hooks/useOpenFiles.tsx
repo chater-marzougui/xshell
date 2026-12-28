@@ -1,10 +1,10 @@
 import { useCallback, useRef, useState } from "react";
-import { moveDraft, setDraft, unsaved } from "../lib/drafts";
+import { setDraft, unsaved } from "../lib/drafts";
 import { fileKey, NO_FILES, renameFile, type OpenFiles } from "../lib/openFiles";
 import { useDiscardQuestion } from "./useDiscardQuestion";
 
 // The files open beside a terminal. Every change goes through here, so a file with unsaved text
-// is never closed, replaced or renamed away without a question.
+// is never closed, replaced or renamed without a question.
 export function useOpenFiles(tab: string) {
   const [openFiles, setOpenFiles] = useState(NO_FILES);
   const latest = useRef(openFiles);
@@ -25,10 +25,7 @@ export function useOpenFiles(tab: string) {
     });
   }, [tab, beforeDiscarding]);
 
-  const renameOpenFile = useCallback((from: string, to: string) => {
-    moveDraft(tab, from, to);
-    changeFiles(s => renameFile(s, from, to));
-  }, [tab, changeFiles]);
+  const renameOpenFile = useCallback((from: string, to: string) => changeFiles(s => renameFile(s, from, to)), [changeFiles]);
 
   return { openFiles, changeFiles, renameOpenFile, question };
 }

@@ -1,5 +1,5 @@
 interface Props {
-  dirty: boolean;
+  canSave: boolean;
   // What another program did to the file since the text was read.
   state: "ok" | "changed" | "deleted";
   // The line ending a mixed file gets, until the first save.
@@ -13,9 +13,7 @@ interface Props {
 }
 
 // The bar above the editor.
-export function EditBar({ dirty, state, mixed, error, saving = false, onSave, onDone, onKeepMine, onUseNew }: Props) {
-  // A changed file needs an answer first: saving over it would only be refused.
-  const canSave = !saving && (state === "deleted" || (dirty && state === "ok"));
+export function EditBar({ canSave, state, mixed, error, saving = false, onSave, onDone, onKeepMine, onUseNew }: Props) {
   return (
     // Pressing a button must not take the focus from the editor.
     <div className="edit-bar" onMouseDown={e => { if ((e.target as HTMLElement).closest("button")) e.preventDefault(); }}>

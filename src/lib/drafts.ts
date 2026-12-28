@@ -37,13 +37,6 @@ export function unsaved(tab?: string): { tab: string; path: string }[] {
     .flatMap(([id, files]) => [...files].filter(([, d]) => d.text !== d.original).map(([path]) => ({ tab: id, path })));
 }
 
-export function moveDraft(tab: string, from: string, to: string): void {
-  const draft = getDraft(tab, from);
-  if (!draft) return;
-  setDraft(tab, from, null);
-  setDraft(tab, to, { ...draft, saving: 0 });
-}
-
 export function dropTab(tab: string): void {
   if (tabs.delete(tab)) changed();
 }

@@ -28,6 +28,15 @@ test("a mixed file gets the more common ending, LF on a tie", () => {
   }
 });
 
+test("there is something to save with unsaved text, or when the file is gone, but not twice at once", () => {
+  start();
+  expect(canSave(draft())).toBe(false);
+  typed(T, P, "mine");
+  expect(canSave(draft())).toBe(true);
+  expect(canSave({ ...draft(), saving: 1 })).toBe(false);
+  expect(canSave({ ...draft(), gone: true, saving: 1 })).toBe(false);
+});
+
 test("without unsaved text the new version is taken", () => {
   start();
   see("two\r\n", "2", { eol: "crlf" });
