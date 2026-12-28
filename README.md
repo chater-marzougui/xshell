@@ -143,7 +143,7 @@ All of these except `Alt+1` to `Alt+9` can be changed or turned off.
 **This fork** has no ready-made download. Build it with [Node.js](https://nodejs.org/), [Rust](https://rustup.rs/) and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/):
 
 ```powershell
-git clone -b feat/file-viewer-search https://github.com/chater-marzougui/xshell.git
+git clone https://github.com/chater-marzougui/xshell.git
 cd xshell
 npm install
 npm run personal:build
