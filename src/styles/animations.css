@@ -25,3 +25,4 @@
 .anim-new { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 11px; color: var(--text-secondary); }
 .anim-problem { font-size: 11px; color: var(--error); }
 .anim-hint { font-size: 11px; color: var(--text-muted); line-height: 1.4; }
+.anim-tile input[type="checkbox"] { accent-color: var(--accent-terracotta); }

@@ -32,7 +32,10 @@ export function QuickOpen({ root, includeIgnored, onOpen, onClose }: Props) {
       e.preventDefault();
       const n = hits?.length ?? 0;
       if (n) setSelected(s => (s + (e.key === "ArrowDown" ? 1 : -1) + n) % n);
-    } else if (e.key === "Enter" && hits?.[selected]) onOpen(hits[selected].path);
+    } else if (e.key === "Enter" && hits?.[selected]) {
+      e.preventDefault(); // else the terminal, which gets the focus back, receives it
+      onOpen(hits[selected].path);
+    }
   };
 
   return (

@@ -25,3 +25,4 @@
 .theme-name, .theme-hex { background: var(--bg-deep); border: 1px solid var(--border-default); border-radius: var(--radius-sm); color: var(--text-primary); padding: 5px 8px; font-size: 11px; }
 .theme-hex { width: 84px; font-family: var(--font-mono); }
 .theme-name:focus-visible, .theme-hex:focus-visible { outline: 2px solid var(--focus-ring); }
+.theme-accent .color-picker-grid { max-width: 420px; }
