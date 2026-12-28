@@ -15,11 +15,11 @@ jobs:
       matrix:
         include:
           - platform: macos-latest
-            args: '--target universal-apple-darwin'
+            args: '--target universal-apple-darwin --config src-tauri/tauri.release.conf.json'
           - platform: ubuntu-22.04
-            args: ''
+            args: '--config src-tauri/tauri.release.conf.json'
           - platform: windows-latest
-            args: ''
+            args: '--config src-tauri/tauri.release.conf.json'
 
     runs-on: ${{ matrix.platform }}
 
@@ -62,17 +62,22 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: 'xshell ${{ github.ref_name }}'
           releaseBody: |
-            See the assets below to download and install this version.
+            Personal fork of [xshell-sh/xshell](https://github.com/xshell-sh/xshell), based on its version 1.5.0. The [README](https://github.com/chater-marzougui/xshell#features) lists what it adds.
 
-            Binaries are not yet code-signed:
-            - **Windows:** SmartScreen will warn — click *More info → Run anyway*.
-            - **macOS:** right-click the app → *Open* (twice) on first launch.
+            | System | File |
+            | --- | --- |
+            | Windows | `x64-setup.exe` or `.msi`. Without installing: the plain `x64.exe` |
+            | macOS | `universal.dmg` |
+            | Linux | `.deb`, `.rpm` or `.AppImage` |
+
+            - It installs under the same name as the original xshell, takes its place and uses the same settings.
+            - The additions are used on Windows. They have not been tried on macOS and Linux.
+            - It does not update itself: come back here for new versions.
+            - The files are not code-signed. **Windows** warns: *More info → Run anyway*. **macOS** may block the first start: allow it under *System Settings → Privacy & Security*.
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}

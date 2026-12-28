@@ -8,7 +8,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?labelColor=1a1a1a)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-7aa2f7?labelColor=1a1a1a)](https://github.com/xshell-sh/xshell/releases/latest)
-[![Latest Release](https://img.shields.io/github/v/release/xshell-sh/xshell?labelColor=1a1a1a&color=e0af68)](https://github.com/xshell-sh/xshell/releases/latest)
+[![Latest Release](https://img.shields.io/github/v/release/chater-marzougui/xshell?labelColor=1a1a1a&color=e0af68)](https://github.com/xshell-sh/xshell/releases/latest)
 [![Built with Tauri](https://img.shields.io/badge/Built_with-Tauri_2-FFC131?logo=tauri&labelColor=1a1a1a)](https://tauri.app/)
 [![Built with Rust](https://img.shields.io/badge/Built_with-Rust-DEA584?logo=rust&labelColor=1a1a1a)](https://www.rust-lang.org/)
 
@@ -140,7 +140,9 @@ All of these except `Alt+1` to `Alt+9` can be changed or turned off.
 
 ## Install
 
-**This fork** has no ready-made download. Build it with [Node.js](https://nodejs.org/), [Rust](https://rustup.rs/) and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/):
+**This fork**: download it from the [releases](https://github.com/chater-marzougui/xshell/releases/latest). Windows, macOS and Linux files are there, but only the Windows one is in daily use. It is not code-signed, so Windows shows a warning (*More info → Run anyway*), and it takes the place of an installed original xshell.
+
+Or build it yourself with [Node.js](https://nodejs.org/), [Rust](https://rustup.rs/) and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/):
 
 ```powershell
 git clone https://github.com/chater-marzougui/xshell.git
