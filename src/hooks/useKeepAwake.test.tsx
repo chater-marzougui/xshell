@@ -68,3 +68,31 @@ test("in development, where React runs effects twice, the request still ends up 
   mount(true, true, true);
   expect(sent()[sent().length - 1]).toBe(true);
 });
+
+test("a request that fails is made again while the work goes on, at most once a minute, and logged once", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  invoke.mockImplementation(((_: string, args: { on: boolean }) => args.on ? Promise.reject("no") : Promise.resolve()) as any);
+  const later = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  const render = mount(false);
+  await act(async () => { render(true); });
+  expect(sent()).toEqual([false, true]);
+  await later(30_000);
+  render(false);
+  await act(async () => { render(true); });
+  expect(sent()).toEqual([false, true]);
+  await later(30_000);
+  expect(sent()).toEqual([false, true, true]);
+  await later(60_000);
+  expect(sent()).toEqual([false, true, true, true]);
+  expect(log).toHaveBeenCalledTimes(1);
+  render(false);
+  await later(300_000);
+  expect(sent()).toEqual([false, true, true, true]);
+  // The next work asks at once.
+  invoke.mockImplementation(() => Promise.resolve());
+  await act(async () => { render(true); });
+  expect(sent()).toEqual([false, true, true, true, true]);
+  await later(300_000);
+  expect(sent()).toHaveLength(5);
+  log.mockRestore();
+});
