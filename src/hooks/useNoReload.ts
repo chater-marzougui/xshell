@@ -1,13 +1,22 @@
 import { useEffect } from "react";
-import { unsaved } from "../lib/drafts";
+import { subscribe, unsaved } from "../lib/drafts";
 
-// F5 and Ctrl+R reload the page, and drafts live in the page.
+let leaving = false;
+// Around closing on purpose: the user was asked already.
+export const allowUnload = (on: boolean) => { leaving = on; };
+
+// Drafts live in the page, so a reload would lose them. F5 and Ctrl+R do nothing; a reload from inside
+// a frame or the browser's menu sends no key here, and there the browser asks.
 export function useNoReload() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.key === "F5" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r")) && unsaved().length) e.preventDefault();
     };
+    const onUnload = (e: BeforeUnloadEvent) => { if (!leaving) e.preventDefault(); };
+    const update = () => { if (unsaved().length) window.addEventListener("beforeunload", onUnload); else window.removeEventListener("beforeunload", onUnload); };
+    update();
+    const stop = subscribe(update);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => { stop(); window.removeEventListener("keydown", onKey); window.removeEventListener("beforeunload", onUnload); };
   }, []);
 }

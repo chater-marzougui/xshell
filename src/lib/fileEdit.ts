@@ -5,7 +5,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getDraft, setDraft, type DiskText, type Draft, type Format } from "./drafts";
 
-export interface TextView { kind: "text"; text: string; version: string; editable: boolean; eol: "lf" | "crlf" | "mixed"; encoding: Format["encoding"] }
+export interface TextView { kind: "text"; text: string; version: string; editable: boolean; reason: string | null; eol: "lf" | "crlf" | "mixed"; encoding: Format["encoding"] }
 
 export const toLf = (text: string) => text.replace(/\r\n?/g, "\n");
 export const isDirty = (d: Draft) => d.text !== d.original;
@@ -18,7 +18,15 @@ function commonEnding(text: string): "lf" | "crlf" {
   return crlf - 1 > lines - crlf ? "crlf" : "lf";
 }
 
+// Kept with the view: the same one is looked at again and again.
+const disks = new WeakMap<TextView, DiskText>();
 export function diskOf(view: TextView): DiskText {
+  let disk = disks.get(view);
+  if (!disk) disks.set(view, disk = readDisk(view));
+  return disk;
+}
+
+function readDisk(view: TextView): DiskText {
   if (!view.editable) return { version: view.version, text: null };
   const mixed = view.eol === "mixed";
   return { version: view.version, text: toLf(view.text), mixed, format: { encoding: view.encoding, eol: view.eol === "mixed" ? commonEnding(view.text) : view.eol } };
@@ -73,7 +81,8 @@ export function takeTheirs(tab: string, path: string): void {
 
 let saves = 0;
 
-export async function saveDraft(tab: string, path: string): Promise<void> {
+// `saved` gets what is on disk now, before the draft goes.
+export async function saveDraft(tab: string, path: string, saved?: (view: TextView) => void): Promise<void> {
   const d = getDraft(tab, path);
   if (!d || !canSave(d)) return;
   const saving = ++saves;
@@ -85,6 +94,8 @@ export async function saveDraft(tab: string, path: string): Promise<void> {
   setDraft(tab, path, { ...d, saving, error: null });
   try {
     const base = await invoke<string>("save_file", { path, text: d.text, base: d.gone ? "deleted" : d.base, format: d.format ?? null });
+    const { encoding, eol } = d.format ?? { encoding: "utf8", eol: "lf" };
+    saved?.({ kind: "text", text: d.text, version: base, editable: true, reason: null, eol, encoding });
     end({ base, original: d.text, gone: false, mixed: false });
   } catch (e) {
     // Changed again: the next look at the file finds out how.

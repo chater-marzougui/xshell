@@ -79,8 +79,14 @@ pub fn version_of(meta: &Metadata) -> String {
     format!("{modified}-{}", meta.len())
 }
 
-pub fn editable(path: &Path, decoded: &Decoded) -> bool {
-    !decoded.lossy && fs::metadata(path).is_ok_and(|meta| !meta.permissions().readonly())
+pub const READ_ONLY: &str = "read-only"; // the page knows it by this name
+
+// Why a file can't be edited, for the user.
+pub fn not_editable(meta: &Metadata, decoded: &Decoded) -> Option<&'static str> {
+    if decoded.lossy { Some("characters that can't be read") }
+    else if meta.len() > crate::search::MAX_VIEW_BYTES { Some("too large") }
+    else if meta.permissions().readonly() { Some(READ_ONLY) }
+    else { None }
 }
 
 // What saving needs of an open file, so tests can let it fail halfway.
@@ -380,17 +386,16 @@ mod tests {
     fn read_only_and_lossy_files_are_not_editable() {
         let f = file(b"a");
         let (good, bad) = (decode(b"a").unwrap(), decode(b"caf\xe9").unwrap());
-        assert!(editable(&f.path, &good));
-        assert!(!editable(&f.path, &bad));
+        let why = |decoded: &Decoded| not_editable(&fs::metadata(&f.path).unwrap(), decoded);
+        assert_eq!((why(&good), why(&bad)), (None, Some("characters that can't be read")));
         let writable = fs::metadata(&f.path).unwrap().permissions();
         let mut locked = writable.clone();
         locked.set_readonly(true);
         fs::set_permissions(&f.path, locked).unwrap();
-        assert!(!editable(&f.path, &good));
+        assert_eq!(why(&good), Some(READ_ONLY));
         assert_eq!(save(&f.path, "x", &version(&f.path), None), Err("This file is read-only.".into()));
         assert_eq!(fs::read(&f.path).unwrap(), b"a");
         fs::set_permissions(&f.path, writable).unwrap();
-        assert!(!editable(&f.path.with_extension("gone"), &good));
     }
 
     #[test]
@@ -454,7 +459,7 @@ mod tests {
     fn utf32_is_not_editable() {
         let bytes = b"\xFF\xFE\0\0a\0\0\0";
         let f = file(bytes);
-        assert!(!editable(&f.path, &decode(bytes).unwrap()));
+        assert!(not_editable(&fs::metadata(&f.path).unwrap(), &decode(bytes).unwrap()).is_some());
         assert!(save(&f.path, "x", &version(&f.path), None).is_err());
         assert_eq!(fs::read(&f.path).unwrap(), bytes);
     }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { CloseQuestion } from "../lib/closing";
+import { allowUnload } from "./useNoReload";
 
 // Holds the window open while `ask` has a question. Logging off and shutting down never come here.
 export function useCloseGuard(ask: () => CloseQuestion | null) {
@@ -32,6 +33,9 @@ export function useCloseGuard(ask: () => CloseQuestion | null) {
   }, []);
 
   const cancel = useCallback(() => { open.current = false; setQuestion(null); }, []);
-  const confirm = useCallback(() => { getCurrentWindow().destroy().catch(cancel); }, [cancel]);
+  const confirm = useCallback(() => {
+    allowUnload(true);
+    getCurrentWindow().destroy().catch(() => { allowUnload(false); cancel(); });
+  }, [cancel]);
   return { question, confirm, cancel };
 }

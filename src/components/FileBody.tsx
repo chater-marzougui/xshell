@@ -4,13 +4,13 @@ import { ArrowDown, ArrowUp, BookOpen, Code, FolderOpen, Globe, MessageSquarePlu
 import { EditBar } from "./EditBar";
 import { EditorButton } from "./OpenInEditor";
 import type { EditorApi, EditorMemory } from "./CodeEditor";
-import { getDraft, subscribe, unsaved } from "../lib/drafts";
+import { getDraft, subscribe } from "../lib/drafts";
 import { diskOf, isDirty, keepMine, saveDraft, seeDisk, startEdit, stopEdit, takeTheirs, typed, type TextView } from "../lib/fileEdit";
 import { firstVisibleLine } from "../lib/editors";
 import { hasSource, renderingFor } from "../lib/fileViews";
 import { findInText, type TextMatch } from "../lib/findInText";
 import { codeChunks, highlightLines, langForPath } from "../lib/highlight";
-import { type OpenFiles } from "../lib/openFiles";
+import type { OpenFiles } from "../lib/openFiles";
 import { matches, useShortcuts, withKeys, type ShortcutId } from "../lib/shortcuts";
 import { isImagePath } from "../lib/sketch";
 
@@ -21,13 +21,20 @@ type FileView =
   | TextView
   | { kind: "image"; version: string }
   | { kind: "document" | "binary" | "tooLarge"; size: number; version: string }
-  | { kind: "unchanged" | "missing" };
+  | { kind: "unchanged"; readOnly: boolean }
+  | { kind: "missing" };
 type Shown = Exclude<FileView, { kind: "unchanged" | "missing" }>;
 
 const REFRESH_MS = 1500;
 const LINE_HEIGHT = 18; // keep in sync with .code-line
 
 const formatSize = (n: number) => (n < 1024 ? `${n} bytes` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+
+// The read-only flag can change without a new version.
+function withFlag(view: Shown, readOnly: boolean): Shown {
+  if (view.kind !== "text" || (view.editable ? !readOnly : readOnly || view.reason !== "read-only")) return view;
+  return { ...view, editable: !readOnly, reason: readOnly ? "read-only" : null };
+}
 
 // Loads a file and keeps it current: agents rewrite files while they are open. Its draft is told
 // what is on disk each time, also after a save.
@@ -49,7 +56,7 @@ function useFileView(tab: string, path: string, visible: boolean, saving: boolea
           if (!current()) return;
           if (v.kind === "missing") { setError("It is not there any more."); last.current = null; seeDisk(tab, path, { missing: true }); return; }
           setError(null);
-          const now = v.kind === "unchanged" ? before! : v as Shown;
+          const now = v.kind === "unchanged" ? withFlag(before!, v.readOnly) : v;
           if (now !== before) { last.current = now; setView(now); }
           if (getDraft(tab, path)) seeDisk(tab, path, now.kind === "text" ? diskOf(now) : { version: now.version, text: null });
         })
@@ -59,7 +66,9 @@ function useFileView(tab: string, path: string, visible: boolean, saving: boolea
     const id = window.setInterval(load, REFRESH_MS);
     return () => { alive = false; window.clearInterval(id); };
   }, [tab, path, visible, saving]);
-  return { view, error };
+  // The user's own save: no need to wait for the next look, nor to take it for a change by somebody else.
+  const saved = (now: TextView) => { last.current = now; setView(now); setError(null); };
+  return { view, error, saved };
 }
 
 // Off-screen chunks are skipped by the browser (content-visibility), which keeps long files
@@ -197,12 +206,12 @@ const KEYS: ShortcutId[] = ["toggleRendered", "editFile", "saveFile"];
 function whyNotEditable(view: Shown): string | null {
   if (view.kind === "tooLarge") return "This file is too large to edit";
   if (view.kind !== "text") return "Only text files can be edited";
-  return view.editable ? null : "This file can't be edited here: it is read-only, too large, or has characters that can't be read";
+  return view.editable ? null : `This file can't be edited here: ${view.reason}`;
 }
 
 export function FileBody({ tab, memory, onKeep, path, rootPath, target, visible, theme, rendered, onRendered, onOpen, onAddToPrompt, onSketchImage, onSketchDrawing }: { tab: string; memory: { current: EditorMemory | null }; onKeep: () => void; theme: "dark" | "light"; rendered: boolean; onRendered: (on: boolean) => void; onOpen: (path: string) => void; onSketchImage: (path: string) => void; onSketchDrawing: (kind: string, content: string) => void; path: string; rootPath: string; target?: OpenFiles["target"]; visible: boolean; onAddToPrompt: (lines: LineSpan | null) => void }) {
   const draft = useSyncExternalStore(subscribe, () => getDraft(tab, path));
-  const { view, error } = useFileView(tab, path, visible, !!draft?.saving);
+  const { view, error, saved } = useFileView(tab, path, visible, !!draft?.saving);
   const text = draft ? draft.text : view?.kind === "text" ? view.text : null;
   const rendering = renderingFor(path);
   const [findOpen, setFindOpen] = useState(false);
@@ -256,8 +265,9 @@ export function FileBody({ tab, memory, onKeep, path, rootPath, target, visible,
   useEffect(() => { if (!editing) place.current = undefined; });
   useEffect(() => { if (!editing) setSelection(null); }, [editing]);
 
+  const save = () => { saveDraft(tab, path, saved); };
   const actions = useRef<Partial<Record<ShortcutId, () => void>>>({});
-  actions.current = { toggleRendered: canSwitch ? switchView : undefined, editFile: edit, saveFile: () => { saveDraft(tab, path); } };
+  actions.current = { toggleRendered: canSwitch ? switchView : undefined, editFile: edit, saveFile: save };
   // On the window, before the page: the focus may be in the file list, or nowhere after a click.
   useEffect(() => {
     if (!visible) return;
@@ -267,9 +277,10 @@ export function FileBody({ tab, memory, onKeep, path, rootPath, target, visible,
       const from = e.target instanceof Element ? e.target : document.body;
       const tab = rootRef.current?.closest(".terminal-wrapper") ?? rootRef.current;
       if (from !== document.body && !tab?.contains(from)) return;
-      // In the terminal and in text fields the first one pastes. The others belong to the viewer and the file list.
-      if (id === "toggleRendered") { if (from.closest(".xterm, textarea, input:not([type=checkbox])")) return; }
-      else if (from !== document.body && !from.closest(".file-tabs, .file-body") && !from.closest(".terminal-side-panel")?.querySelector(".file-panel-header")) return;
+      // In the terminal and in text fields the first one pastes. The others belong to the viewer and the file list, not to its search fields.
+      const typing = !!from.closest(".xterm, textarea, input:not([type=checkbox])");
+      if (id === "toggleRendered") { if (typing) return; }
+      else if (from !== document.body && !from.closest(".file-tabs, .file-body") && (typing || !from.closest(".terminal-side-panel")?.querySelector(".file-panel-header"))) return;
       e.preventDefault();
       e.stopPropagation();
       if (e.repeat) return;
@@ -307,7 +318,7 @@ export function FileBody({ tab, memory, onKeep, path, rootPath, target, visible,
       </div>
       {draft && (
         <EditBar dirty={isDirty(draft)} state={draft.gone ? "deleted" : draft.theirs ? "changed" : "ok"} mixed={draft.mixed ? draft.format?.eol : null} error={draft.error} saving={!!draft.saving}
-          onSave={() => saveDraft(tab, path)} onDone={draft.editing ? done : undefined} onKeepMine={() => keepMine(tab, path)} onUseNew={() => takeTheirs(tab, path)} />
+          onSave={save} onDone={draft.editing ? done : undefined} onKeepMine={() => keepMine(tab, path)} onUseNew={() => takeTheirs(tab, path)} />
       )}
       {error && !draft?.gone && <div className="file-notice file-notice-error">{view || draft ? "This file can no longer be read. Showing the last version." : `This file can't be opened: ${error}`}</div>}
       {!draft && view?.kind === "binary" && <div className="file-notice">Binary file ({formatSize(view.size)}), nothing to show.</div>}

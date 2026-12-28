@@ -3,7 +3,9 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, expect, test, vi } from "vitest";
 import { closeQuestion, type CloseQuestion } from "../lib/closing";
+import { dropTab, setDraft } from "../lib/drafts";
 import { useCloseGuard } from "./useCloseGuard";
+import { useNoReload } from "./useNoReload";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -139,4 +141,22 @@ test("it listens once and reads the latest list", async () => {
   expect(app.question()?.title).toBe("2 agents are still working");
   await app.unmount();
   expect(win.handler).toBeNull();
+});
+
+test("Close anyway is not asked about again by the page; a window that stays is guarded again", async () => {
+  const app = mount(busyWith(["a"]));
+  const Guard = () => { useNoReload(); return null; };
+  const guard = createRoot(document.createElement("div"));
+  act(() => guard.render(<Guard />));
+  setDraft("t", "a", { text: "x", base: "1", original: "" });
+  const unload = () => { const e = new Event("beforeunload", { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; };
+  await app.start();
+  await close();
+  let asked: boolean | null = null;
+  win.destroy.mockImplementationOnce(async () => { asked = unload(); throw new Error("stays"); });
+  await app.confirm();
+  expect(asked).toBe(false);
+  expect(unload()).toBe(true);
+  dropTab("t");
+  act(() => guard.unmount());
 });

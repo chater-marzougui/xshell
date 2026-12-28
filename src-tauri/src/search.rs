@@ -7,7 +7,7 @@ use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use ignore::{WalkBuilder, WalkState};
 use nucleo_matcher::pattern::{AtomKind, CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher as FuzzyMatcher, Utf32Str};
-use crate::save::{decode, editable, version_of, Encoding, Eol};
+use crate::save::{decode, not_editable, version_of, Encoding, Eol};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::Path;
@@ -61,12 +61,13 @@ pub struct FileMatches {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum FileView {
     // `eol` and `encoding` go back to save_file, when the file was deleted meanwhile.
-    Text { text: String, version: String, editable: bool, eol: Eol, encoding: Encoding },
+    Text { text: String, version: String, editable: bool, reason: Option<&'static str>, eol: Eol, encoding: Encoding },
     Image { version: String },
     Document { size: u64, version: String },
     Binary { size: u64, version: String },
     TooLarge { size: u64, version: String },
-    Unchanged,
+    // The flag changes no version.
+    Unchanged { #[serde(rename = "readOnly")] read_only: bool },
     Missing,
 }
 
@@ -254,7 +255,7 @@ fn read_known(path: &Path, known: Option<&str>) -> std::io::Result<FileView> {
     if !meta.is_file() { return Err(std::io::Error::other("Not a file")); }
     let size = meta.len();
     let version = version_of(&meta);
-    if known == Some(version.as_str()) { return Ok(FileView::Unchanged); }
+    if known == Some(version.as_str()) { return Ok(FileView::Unchanged { read_only: meta.permissions().readonly() }); }
     let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     if matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "ico" | "pdf") {
         return Ok(if size > MAX_IMAGE_BYTES { FileView::TooLarge { size, version } } else if ext == "pdf" { FileView::Document { size, version } } else { FileView::Image { version } });
@@ -262,7 +263,10 @@ fn read_known(path: &Path, known: Option<&str>) -> std::io::Result<FileView> {
     // An SVG is shown as a picture, from its text.
     if size > if ext == "svg" { MAX_IMAGE_BYTES } else { MAX_VIEW_BYTES } { return Ok(FileView::TooLarge { size, version }); }
     Ok(match decode(&std::fs::read(path)?) {
-        Some(decoded) => FileView::Text { editable: size <= MAX_VIEW_BYTES && editable(path, &decoded), eol: decoded.eol, encoding: decoded.encoding, text: decoded.text, version },
+        Some(decoded) => {
+            let reason = not_editable(&meta, &decoded);
+            FileView::Text { editable: reason.is_none(), reason, eol: decoded.eol, encoding: decoded.encoding, text: decoded.text, version }
+        }
         None => FileView::Binary { size, version },
     })
 }
@@ -582,16 +586,20 @@ mod tests {
         let mut rights = fs::metadata(&locked).unwrap().permissions();
         rights.set_readonly(true);
         fs::set_permissions(&locked, rights.clone()).unwrap();
-        let view = |n: &str| match read_view(&t.path().join(n), None).unwrap() { FileView::Text { editable, eol, encoding, .. } => (editable, eol, encoding), other => panic!("{other:?}") };
-        assert_eq!(view("a.txt"), (true, Lf, Utf8));
-        assert_eq!(view("bom.txt"), (true, Mixed, Utf8Bom));
-        assert_eq!(view("be.txt"), (true, Crlf, Utf16Be));
-        assert!(!view("latin.txt").0, "saving would damage it");
-        assert!(!view("locked.txt").0);
-        assert!(!view("large.svg").0, "shown, but too large to save");
+        let view = |n: &str| match read_view(&t.path().join(n), None).unwrap() { FileView::Text { editable, reason, eol, encoding, .. } => { assert_eq!(editable, reason.is_none()); (reason, eol, encoding) }, other => panic!("{other:?}") };
+        assert_eq!(view("a.txt"), (None, Lf, Utf8));
+        assert_eq!(view("bom.txt"), (None, Mixed, Utf8Bom));
+        assert_eq!(view("be.txt"), (None, Crlf, Utf16Be));
+        assert_eq!(view("latin.txt").0, Some("characters that can't be read"));
+        assert_eq!(view("locked.txt").0, Some("read-only"));
+        // The flag changes no version, so it is told each time.
+        let version = version_of(&fs::metadata(&locked).unwrap());
+        assert_eq!(read_view(&locked, Some(&version)).unwrap(), FileView::Unchanged { read_only: true });
+        assert_eq!(view("large.svg").0, Some("too large"), "shown, but can't be saved");
         #[allow(clippy::permissions_set_readonly_false)]
         rights.set_readonly(false);
         fs::set_permissions(&locked, rights).unwrap();
+        assert_eq!(read_view(&locked, Some(&version)).unwrap(), FileView::Unchanged { read_only: false });
     }
 
     #[test]
@@ -600,6 +608,7 @@ mod tests {
         let sent = serde_json::to_value(read_view(&t.path().join("a.txt"), None).unwrap()).unwrap();
         assert_eq!((&sent["kind"], &sent["editable"], &sent["eol"], &sent["encoding"]), (&"text".into(), &true.into(), &"crlf".into(), &"utf8bom".into()));
         assert_eq!(serde_json::to_value(FileView::Missing).unwrap()["kind"], "missing");
+        assert_eq!(serde_json::to_value(FileView::Unchanged { read_only: true }).unwrap(), serde_json::json!({ "kind": "unchanged", "readOnly": true }));
     }
 
     #[test]
@@ -607,7 +616,7 @@ mod tests {
         let t = tree(&[("a.txt", b"one")]);
         let p = t.path().join("a.txt");
         let FileView::Text { version, .. } = read_view(&p, None).unwrap() else { panic!("expected text") };
-        assert_eq!(read_view(&p, Some(&version)).unwrap(), FileView::Unchanged);
+        assert_eq!(read_view(&p, Some(&version)).unwrap(), FileView::Unchanged { read_only: false });
         fs::write(&p, b"longer").unwrap();
         assert!(matches!(read_view(&p, Some(&version)).unwrap(), FileView::Text { .. }));
     }

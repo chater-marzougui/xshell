@@ -15,7 +15,7 @@ vi.mock("./RenderedFile", () => ({ default: (p: any) => <div className="rendered
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
 const A = "C:\\p\\a.txt", B = "C:\\p\\b.txt";
-type File = { text: string; version: string; kind?: string; editable?: boolean; eol?: string };
+type File = { text: string; version: string; kind?: string; editable?: boolean; reason?: string; eol?: string };
 let disk: Record<string, File>, root: Root, host: HTMLElement, files: ReturnType<typeof useOpenFiles>, visible: boolean;
 const addToPrompt = vi.fn(), noop = () => {};
 
@@ -25,7 +25,7 @@ function App() {
     <div className="terminal-wrapper">
       <div className="terminal-container"><div className="xterm"><textarea className="terminal" /></div></div>
       {files.openFiles.active && <FileViewer tabId="t" state={files.openFiles} onChange={files.changeFiles} onRenamed={files.renameOpenFile} rootPath={"C:\\p"} repoRoot={"C:\\p"} visible={visible} theme="dark" onGitChanged={noop} onAddToPrompt={addToPrompt} onAddFiles={noop} onSketchImage={noop} onSketchDrawing={noop} />}
-      <div className="terminal-side-panel"><div className="git-panel-header file-panel-header"><button className="in-list" /></div></div>
+      <div className="terminal-side-panel"><div className="git-panel-header file-panel-header"><button className="in-list" /><input className="by-name" /><input className="box" type="checkbox" /></div></div>
       <div className="terminal-side-panel"><textarea className="commit" /></div>
       {files.question}
     </div>
@@ -64,7 +64,7 @@ beforeEach(async () => {
   vi.mocked(invoke).mockReset().mockImplementation(async (command, args: any) => {
     if (command === "list_editors") return [];
     const file = disk[args?.path];
-    if (command === "view_file") return !file ? { kind: "missing" } : args.known === file.version ? { kind: "unchanged" } : { kind: "text", editable: true, eol: "lf", encoding: "utf8", size: 1, ...file };
+    if (command === "view_file") return !file ? { kind: "missing" } : args.known === file.version ? { kind: "unchanged", readOnly: file.reason === "read-only" } : { kind: "text", editable: true, eol: "lf", encoding: "utf8", size: 1, ...file };
     if (command !== "save_file") return null;
     if ((file?.version ?? "deleted") !== args.base) throw "changed";
     disk[args.path] = { ...file, text: args.text, version: `saved${++version}` };
@@ -112,11 +112,11 @@ test("Ctrl+S sends the text and the version it started from, and clears the dot"
 
 test("in the terminal, and in other panels, the keys are not ours", async () => {
   await open(A);
-  for (const place of [".terminal", ".commit"]) expect(await press("e", at(place))).toBe(false);
+  for (const place of [".terminal", ".commit", ".by-name"]) expect(await press("e", at(place))).toBe(false);
   expect(at(".edit-bar")).toBeNull();
   await edit();
   await type("x");
-  for (const place of [".terminal", ".commit"]) expect(await press("s", at(place))).toBe(false);
+  for (const place of [".terminal", ".commit", ".by-name"]) expect(await press("s", at(place))).toBe(false);
   expect(saves()).toEqual([]);
   // Nothing to save: still not the browser's own Save.
   await press("s", at(".in-list"));
@@ -272,10 +272,10 @@ test("closing a file with unsaved text asks, by its button and by the middle but
 });
 
 test("what can't be edited has no pencil and says why", async () => {
-  disk[A] = { text: "caf\uFFFD", version: "1", editable: false };
+  disk[A] = { text: "caf\uFFFD", version: "1", editable: false, reason: "characters that can't be read" };
   await open(A);
   expect(button("Edit")).toBeUndefined();
-  expect(at(".file-bar [role=img]").title).toContain("can't be edited");
+  expect(at(".file-bar [role=img]").title).toBe("This file can't be edited here: characters that can't be read");
   await press("e");
   expect(getDraft("t", A)).toBeUndefined();
   disk[B] = { text: "", version: "1", kind: "binary" };
@@ -315,4 +315,34 @@ test("a reader who was not editing sees new versions as before", async () => {
   disk[A] = { text: "new", version: "2" };
   await poll();
   expect(at(".code-view").textContent).toBe("new");
+});
+
+test("the pencil follows the read-only flag, which gives no new version", async () => {
+  disk[A] = { text: "one", version: "1", editable: false, reason: "read-only" };
+  await open(A);
+  expect(at(".file-bar [role=img]").title).toBe("This file can't be edited here: read-only");
+  disk[A] = { text: "one", version: "1" };
+  await poll();
+  expect(button("Edit")).toBeDefined();
+  disk[A] = { text: "one", version: "1", editable: false, reason: "read-only" };
+  await poll();
+  expect(button("Edit")).toBeUndefined();
+});
+
+test("after Done and a save the saved text shows at once, and an edit starts from it", async () => {
+  await open(A);
+  await edit();
+  await type("x");
+  await click("Done");
+  const real = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation((c, a) => c === "view_file" ? new Promise(() => {}) : real(c, a)); // a slow disk
+  await press("s");
+  expect(at(".edit-bar")).toBeNull();
+  expect(at(".code-view").textContent).toContain("xone");
+  vi.mocked(invoke).mockImplementation(real);
+  await edit();
+  await type("y");
+  await poll();
+  expect(text()).toBe("yxone\ntwo\n");
+  expect(bar()).toBe("");
 });

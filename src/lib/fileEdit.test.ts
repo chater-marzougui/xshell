@@ -6,7 +6,7 @@ import { canSave, diskOf, keepMine, saveDraft, seeDisk, startEdit, stopEdit, typ
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 const save = vi.mocked(invoke);
 const T = "tab", P = "C:\\p\\a.txt";
-const view = (text: string, version: string, more: Partial<TextView> = {}): TextView => ({ kind: "text", text, version, editable: true, eol: "lf", encoding: "utf8", ...more });
+const view = (text: string, version: string, more: Partial<TextView> = {}): TextView => ({ kind: "text", text, version, editable: true, reason: null, eol: "lf", encoding: "utf8", ...more });
 const see = (text: string, version: string, more?: Partial<TextView>) => seeDisk(T, P, diskOf(view(text, version, more)));
 const gone = () => seeDisk(T, P, { missing: true });
 const draft = () => getDraft(T, P)!;
@@ -173,5 +173,20 @@ test("Done keeps unsaved text as a draft and lets go of the rest", async () => {
   expect(draft()).toMatchObject({ text: "mine", base: "1", editing: true });
   stopEdit(T, P);
   await saveDraft(T, P);
+  expect(getDraft(T, P)).toBeUndefined();
+});
+
+test("an unchanged text is worked through once", () => {
+  const same = view("a\r\nb", "1");
+  expect(diskOf(same)).toBe(diskOf(same));
+});
+
+test("a save tells the view what is on disk now, before the draft goes", async () => {
+  start("a\r\n", { eol: "crlf" });
+  typed(T, P, "mine\n");
+  stopEdit(T, P);
+  const saved = vi.fn(() => expect(getDraft(T, P)).toBeDefined());
+  await saveDraft(T, P, saved);
+  expect(saved).toHaveBeenCalledExactlyOnceWith({ kind: "text", text: "mine\n", version: "2", editable: true, reason: null, eol: "crlf", encoding: "utf8" });
   expect(getDraft(T, P)).toBeUndefined();
 });
