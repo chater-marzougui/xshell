@@ -1124,7 +1124,7 @@ export function TerminalTab({ tab, background, isActive, gitLazyPolling, gitChan
           ref={containerRef}
           style={{ background: palette.background }}
         >
-          <ProjectBackground background={background} />
+          <ProjectBackground background={background} on={palette.background} />
           {findSeq > 0 && terminalRef.current && <TerminalFind terminal={terminalRef.current} focusSeq={findSeq} onClose={() => { setFindSeq(0); terminalRef.current?.focus(); }} />}
           {isInitializing && (
             <div className="terminal-loading-overlay">

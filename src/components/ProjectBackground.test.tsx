@@ -112,3 +112,12 @@ test("only pictures are read", async () => {
   expect((await show({ ...picture, path: "C:\\secrets.txt" })).img()).toBeNull();
   expect(invoke).not.toHaveBeenCalled();
 });
+
+test("the picture is mixed for the color it lies on, not for the theme", async () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  roots.push(root);
+  const blend = async (on: string) => { await act(async () => root.render(<ProjectBackground background={picture} on={on} />)); return host.querySelector<HTMLElement>(".project-background")!.style.mixBlendMode; };
+  expect(await blend("#fdf6e3")).toBe("darken");
+  expect(await blend("#011627")).toBe("lighten");
+});

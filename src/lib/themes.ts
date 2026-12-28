@@ -47,6 +47,7 @@ export function contrast(a: string, b: string): number {
   const [low, high] = [luminance(a), luminance(b)].sort((x, y) => x - y);
   return (high + 0.05) / (low + 0.05);
 }
+export const isLight = (color: string) => HEX.test(color) && contrast(color, "#000000") > contrast(color, "#ffffff");
 // White on a color, unless it would be too faint there.
 export const onColor = (color: string) => contrast("#ffffff", color) >= 3.8 ? "#ffffff" : "#141413";
 

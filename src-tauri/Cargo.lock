@@ -5776,7 +5776,7 @@ dependencies = [
 
 [[package]]
 name = "xshell"
-version = "1.6.0"
+version = "1.6.1"
 dependencies = [
  "dirs",
  "grep-matcher",

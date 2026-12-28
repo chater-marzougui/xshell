@@ -94,7 +94,7 @@ More agents are on the way — the registry is built to grow.
 - **Clickable paths and links** in the terminal, with `Ctrl+click`.
 - **Search past chats** by what was said in them.
 - **Sketch pad** (`Ctrl+Shift+D`): draw, or draw on an image, and hand it to the agent. Agents can draw back.
-- **Live status** on each tab for Claude Code, Codex and opencode, with 8 pixel animations while they work: flame, pan, potion, rocket, hammer, cup, Kamehameha and Rasengan.
+- **Live status** on each tab for Claude Code, Codex and opencode, with pixel animations while they work: flame, pan, potion, rocket, hammer, cup, Kamehameha and Rasengan.
 - **Windows notifications** when an agent finishes or needs you, and a **number on the taskbar icon**.
 - **The PC stays awake** while an agent works, and xshell **asks before closing**.
 
@@ -112,6 +112,15 @@ More agents are on the way — the registry is built to grow.
 - **Find in the terminal** (`F3`).
 - **Leftover programs**: when a closed tab leaves a dev server running, xshell asks whether to stop it.
 - **Change the shortcuts** in Settings → Shortcuts.
+
+**Look**
+- **15 color themes**: Dracula, Catppuccin, Tokyo Night, Nord, Gruvbox, Solarized, One Dark, Rosé Pine, Night Owl and more. Each colors the app, the terminal and the code.
+- **Accent color**, and **follow Windows** between a light and a dark theme.
+- **Make your own theme** with a live preview, and share it as a file.
+- **Fonts** for terminals and code: 8 come with the app.
+- **A background picture per project**, behind its terminals.
+- **Project color on tabs**, so tabs of one project are easy to spot.
+- **Working animations**: choose which ones play and how fast, or [add your own](#your-own-animation).
 
 **Fixes and speed**
 - Much less memory with many tabs open, and long chats load only what is new.
@@ -137,6 +146,26 @@ All of these except `Alt+1` to `Alt+9` can be changed or turned off.
 | `Ctrl+L` | Add to the prompt |
 | `Ctrl+E`, `Ctrl+S` | Edit the open file, save it |
 | `Ctrl+Shift+V` | Switch between rendered and source |
+
+## Your own animation
+
+Settings → Appearance → Working animations → Add your own takes a GIF, a WebP, a PNG (one picture, or several side by side) or a `.json` drawing, up to 2 MB. It is drawn 18 pixels high and up to 40 wide.
+
+A `.json` drawing is easy for an agent to make. Give it this example:
+
+```json
+{
+  "colors": { "r": "#ff5555", "y": "#ffdd55" },
+  "frames": [
+    ["..r..", ".ryr.", "..r.."],
+    [".r.r.", "..y..", ".r.r."]
+  ]
+}
+```
+
+- Each letter in `colors` is one color, written `#rgb` or `#rrggbb`. A `.` is an empty pixel.
+- 1 to 24 frames, each 1 to 32 rows high and 1 to 64 pixels wide. All frames have the same size.
+- 9 rows look best, like the built-in ones. A frame lasts 0.16 seconds.
 
 ## Install
 

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { whileVisible } from "../lib/whileVisible";
+import { isLight } from "../lib/themes";
 import type { ProjectSettings } from "../types";
 import "../styles/projects.css";
 
@@ -50,7 +51,8 @@ export function usePicture(path: string | undefined): Picture & { broken: () => 
   return { url: picture.url, error: picture.error, broken: () => setState({ path, error: CANT_READ }) };
 }
 
-export function ProjectBackground({ background }: { background?: ProjectSettings["background"] }) {
+// `on` is the color behind the text, which may be light in a dark theme.
+export function ProjectBackground({ background, on }: { background?: ProjectSettings["background"]; on?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   const path = background?.path;
@@ -64,7 +66,7 @@ export function ProjectBackground({ background }: { background?: ProjectSettings
   const { url, broken } = usePicture(visible ? path : undefined);
   if (!path) return null;
   return (
-    <div ref={ref} className="project-background" aria-hidden="true" style={{ opacity: strengthOf(background.strength) / 100 }}>
+    <div ref={ref} className="project-background" aria-hidden="true" style={{ opacity: strengthOf(background.strength) / 100, mixBlendMode: on && (isLight(on) ? "darken" : "lighten") || undefined }}>
       {url && <img src={url} alt="" draggable={false} onError={broken} />}
     </div>
   );
