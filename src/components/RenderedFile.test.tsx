@@ -253,3 +253,19 @@ test("no frame of the app can go to the web", () => {
   const policy = new DOMParser().parseFromString(indexHtml, "text/html").querySelector('meta[http-equiv="Content-Security-Policy"]')!.getAttribute("content")!;
   expect(policy).toBe("frame-src blob: http://xpreview.localhost xpreview: chrome-extension:");
 });
+
+test("a hold that ended does not end a newer one", async () => {
+  await show("C:\\p\\a.md", "markdown", "one");
+  const scroller = host.querySelector(".file-rendered")!;
+  const [first, second] = [later(), later()];
+  answers.read_image_base64 = ({ path }: any) => path.endsWith("1.png") ? first.promise : second.promise;
+  scroller.scrollTop = 100;
+  await show("C:\\p\\a.md", "markdown", "![](1.png)", "2");
+  await act(async () => { scroller.dispatchEvent(new Event("wheel", { bubbles: true })); });
+  scroller.scrollTop = 200;
+  await show("C:\\p\\a.md", "markdown", "![](2.png)", "3");
+  await act(async () => { first.done("data:image/png;base64,AA=="); });
+  scroller.scrollTop = 40; // as the browser does when the page gets shorter
+  await act(async () => { second.done("data:image/png;base64,AA=="); });
+  expect(scroller.scrollTop).toBe(200);
+});

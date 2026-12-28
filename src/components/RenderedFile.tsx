@@ -91,7 +91,7 @@ function holdScroll(scroller: Element | null): Hold | undefined {
   if (held || !scroller.scrollTop) return held;
   const top = scroller.scrollTop, area = scroller.closest(".file-body") ?? scroller;
   let left = 0;
-  const end = () => { holds.delete(scroller); for (const type of MOVES) area.removeEventListener(type, end, true); };
+  const end = () => { if (holds.get(scroller) === hold) holds.delete(scroller); for (const type of MOVES) area.removeEventListener(type, end, true); };
   const keep = () => { if (holds.get(scroller) === hold) scroller.scrollTop = top; };
   const until = (ready: Promise<unknown>) => { left++; ready.catch(() => {}).then(() => { keep(); if (--left === 0) end(); }); };
   const hold: Hold = { keep, until };
