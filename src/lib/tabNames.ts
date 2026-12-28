@@ -6,6 +6,7 @@ export const tabName = (tab: Tab) => tab.customTitle || tab.sshHost || tab.title
 export function tabLabels(tab: Tab, project: string) {
   if (tab.sshHost) return { title: tabName(tab), subtitle: "SSH" };
   if (tab.customTitle) return { title: tab.customTitle, subtitle: project || (tab.shellMode === "raw" ? tab.title : "") };
+  if (tab.runCommand) return { title: tab.title, subtitle: project };
   return tab.shellMode === "raw" ? { title: project || tab.title, subtitle: tab.title } : { title: tab.title, subtitle: project };
 }
 

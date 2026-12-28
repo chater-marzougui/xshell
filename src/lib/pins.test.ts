@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { isRestorable, pinnedFirst } from "./pins";
+import { isRestorable, pinnedFirst, restored } from "./pins";
 import type { Tab } from "../types";
 
 const tab = (id: string, over: Partial<Tab> = {}): Tab => ({ id, type: "terminal", title: id, ...over });
@@ -15,4 +15,10 @@ test("chats come back after a restart, shells only when pinned", () => {
   expect(isRestorable(tab("a", { projectPath: "/p", shellMode: "raw" }))).toBe(false);
   expect(isRestorable(tab("a", { projectPath: "", shellMode: "raw", pinned: true }))).toBe(true);
   expect(isRestorable(tab("a", { projectPath: "/p", pinned: true }))).toBe(false); // a chat nobody wrote in
+});
+test("a restored run tab keeps its command but does not run it by itself", () => {
+  const back = restored(tab("a", { shellMode: "raw", pinned: true, runCommand: "npm run dev", runOnStart: true }));
+  expect(back.runCommand).toBe("npm run dev");
+  expect(back.runOnStart).toBeUndefined();
+  expect(back.pinned).toBe(true);
 });

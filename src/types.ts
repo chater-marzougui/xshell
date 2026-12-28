@@ -87,7 +87,10 @@ export interface ProjectSettings {
   color?: string;      // hex (e.g. "#3498DB") for icon background — ignored when icon is an image
   customName?: string; // user-supplied display name; falls back to ProjectInfo.name when empty
   folders?: SessionFolder[];
+  commands?: ProjectCommand[]; // the run button's saved commands
 }
+
+export interface ProjectCommand { id: string; name: string; command: string }
 
 export interface SessionInfo {
   // The user named it, as opposed to a title made from its content.
@@ -296,6 +299,8 @@ export interface Tab {
   shellMode?: 'claude' | 'raw'; // default 'claude'. 'raw' = plain shell, no claude command
   pinned?: boolean; // stays on the left, has no close button and opens again after a restart
   sshHost?: string; // the shell connects to this host from the SSH config when it starts
+  runCommand?: string; // the project command this shell tab is for
+  runOnStart?: boolean; // type it once the shell is ready; never restored
   shellId?: string; // e.g. 'powershell', 'cmd', 'bash', 'zsh' — when shellMode='raw'
   agent?: 'claude' | 'codex' | 'cursor' | 'opencode' | 'antigravity'; // which agent CLI the tab hosts; default 'claude'
   groupId?: string; // when set, the tab is a member of a group (not standalone in the tab bar)

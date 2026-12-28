@@ -2,10 +2,11 @@ import { useState, useEffect, useRef, useLayoutEffect, useCallback } from "react
 import { invoke } from "@tauri-apps/api/core";
 import { X, Minus, Square, X as XIcon, Plus, ChevronDown, ChevronLeft, ChevronRight, Network, Pin, Terminal as TerminalIcon, Command, Settings, Bot } from "lucide-react";
 import { ShellIcon } from "./ShellIcon";
+import { RunMenu } from "./RunMenu";
 import { AGENT_IDS, AGENTS, AgentIcon, type AgentId } from "../agents";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { timeAgo, processSessions } from "../utils";
-import type { ProjectInfo, ProjectSettings, SessionInfo, Tab, Group } from "../types";
+import type { ProjectCommand, ProjectInfo, ProjectSettings, SessionInfo, Tab, Group } from "../types";
 import { getAvailableShells } from "../shells";
 import { collectLeafIds } from "../layout";
 import { Layers } from "lucide-react";
@@ -112,6 +113,8 @@ interface TabBarProps {
   onOpenSession: (session: SessionInfo, project: ProjectInfo) => void;
   onNewShell: (project: ProjectInfo | null, shellId: string, shellName: string) => void;
   onRenameGroup: (groupId: string, name: string) => void;
+  onRunCommand: (project: ProjectInfo, name: string, command: string) => void;
+  onSaveCommands: (path: string, commands: ProjectCommand[]) => void;
   onPinTab: (id: string, pinned: boolean) => void;
   onRenameTab: (id: string, name: string, shown: string) => void;
   onGoHome: () => void;
@@ -279,7 +282,7 @@ function TabTooltip({ text, rect }: { text: string; rect: DOMRect }) {
   return <div className="tab-tooltip" ref={ref} style={style}>{text}</div>;
 }
 
-export function TabBar({ onPinTab, onRenameTab, leftovers, tabStatus, tabs, entries, closingTabIds, activeTabId, selectedProject, hoveredProjectPath, linkedProjectPath, activeTabProject, openSessionIds, projectIcons, pinnedProjects, sidebarCollapsed, defaultShell, installedAgents, updateAvailable, onExpandSidebar, onSelectTab, onCloseTab, onReorderTabs, onNewChat, onNewChatInActive, onNewShellInContext, onOpenSession, onNewShell, onRenameGroup, onGoHome, onOpenSettings, onToggleSidebar }: TabBarProps) {
+export function TabBar({ onPinTab, onRenameTab, leftovers, tabStatus, tabs, entries, closingTabIds, activeTabId, selectedProject, hoveredProjectPath, linkedProjectPath, activeTabProject, openSessionIds, projectIcons, pinnedProjects, sidebarCollapsed, defaultShell, installedAgents, updateAvailable, onExpandSidebar, onSelectTab, onCloseTab, onReorderTabs, onNewChat, onNewChatInActive, onNewShellInContext, onOpenSession, onNewShell, onRenameGroup, onGoHome, onOpenSettings, onToggleSidebar, onRunCommand, onSaveCommands }: TabBarProps) {
   const appWindow = getCurrentWindow();
   const highlightPath = hoveredProjectPath || linkedProjectPath || selectedProject?.path || null;
   const [dropdown, setDropdown] = useState<{ rect: DOMRect; el: HTMLElement } | null>(null);
@@ -484,6 +487,10 @@ export function TabBar({ onPinTab, onRenameTab, leftovers, tabStatus, tabs, entr
             <button className="tab-action-btn" onClick={() => (activeTabProject ? onNewChatInActive() : onNewShellInContext())} onMouseEnter={(e) => showTooltip(newChatTip, e.currentTarget)} onMouseLeave={hideTooltip}>
               <Plus size={12} />
             </button>
+            {activeTabProject && (
+              <RunMenu key={activeTabProject.path} project={{ name: activeDisplayName!, path: activeTabProject.path }} commands={projectIcons[activeTabProject.path.toLowerCase()]?.commands ?? []}
+                onRun={(name, command) => { onRunCommand(activeTabProject, name, command); focusTerminal(); }} onSave={(commands) => onSaveCommands(activeTabProject.path, commands)} showTooltip={showTooltip} hideTooltip={hideTooltip} />
+            )}
             <button className={`tab-action-btn ${dropdown ? "active" : ""}`} onClick={(e) => { const el = e.currentTarget as HTMLElement; setDropdown(prev => prev ? null : { rect: el.getBoundingClientRect(), el }); }} onMouseEnter={(e) => showTooltip(dropdownTip, e.currentTarget)} onMouseLeave={hideTooltip}>
               <ChevronDown size={12} />
             </button>

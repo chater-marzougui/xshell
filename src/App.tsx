@@ -7,7 +7,8 @@ import { waitingCount } from "./lib/badge";
 import { useCloseGuard } from "./hooks/useCloseGuard";
 import { useTaskbarBadge } from "./hooks/useTaskbarBadge";
 import { ConfirmDialog } from "./components/ConfirmDialog";
-import { isRestorable, pinnedFirst } from "./lib/pins";
+import { isRestorable, pinnedFirst, restored } from "./lib/pins";
+import { putSettings, runProjectCommand } from "./lib/runCommands";
 import { setShortcuts, type CustomShortcuts } from "./lib/shortcuts";
 import { visibleNews } from "./lib/gitNews";
 import { useRemoteNews } from "./hooks/useRemoteNews";
@@ -32,7 +33,7 @@ import { ProjectEditorDialog } from "./components/ProjectEditorDialog";
 import { ProjectPicker } from "./components/ProjectPicker";
 import { AgentPickerDialog } from "./components/AgentPickerDialog";
 import { AGENT_IDS, AGENTS, type AgentId } from "./agents";
-import type { ProjectInfo, ProjectSettings, SessionFolder, SessionInfo, Tab, Group, LayoutNode, SidebarItem, SidebarFolder } from "./types";
+import type { ProjectCommand, ProjectInfo, ProjectSettings, SessionFolder, SessionInfo, Tab, Group, LayoutNode, SidebarItem, SidebarFolder } from "./types";
 import { GroupView } from "./components/GroupView";
 import { countLeaves, collectLeafIds, insertLeaf, removeLeaf, setRatioAt, DropZone } from "./layout";
 import { useUpdateCheck } from "./hooks/useUpdateCheck";
@@ -313,7 +314,7 @@ export default function App() {
         if (typeof rowMetricsOpencode === "boolean") setShowSessionRowMetricsOpencode(rowMetricsOpencode);
         // Restore only tabs that have a real sessionId (not abandoned "New Chat" tabs)
         if (savedTabs?.length) {
-          const restorable = savedTabs.filter(isRestorable);
+          const restorable = savedTabs.filter(isRestorable).map(restored);
           if (restorable.length) {
             // First, filter groups: keep only those whose leaves are all restorable.
             const restoredIds = new Set(restorable.map(t => t.id));
@@ -720,18 +721,19 @@ export default function App() {
     const existing = projectIcons[key] || {};
     // Editor only touches icon + color + customName; preserve folders that already exist.
     const entry: ProjectSettings = { ...existing, icon: next.icon, color: next.color, customName: next.customName };
-    const merged: Record<string, ProjectSettings> = { ...projectIcons, [key]: entry };
-    if (!entry.icon && !entry.color && !entry.customName && (!entry.folders || entry.folders.length === 0)) delete merged[key];
-    await persistIcons(merged);
+    await persistIcons(putSettings(projectIcons, key, entry));
   }, [projectIcons, persistIcons]);
 
   const handleSaveFolders = useCallback(async (path: string, folders: SessionFolder[]) => {
     const key = path.toLowerCase();
     const existing = projectIcons[key] || {};
     const entry: ProjectSettings = { ...existing, folders: folders.length > 0 ? folders : undefined };
-    const merged: Record<string, ProjectSettings> = { ...projectIcons, [key]: entry };
-    if (!entry.icon && !entry.customName && (!entry.folders || entry.folders.length === 0)) delete merged[key];
-    await persistIcons(merged);
+    await persistIcons(putSettings(projectIcons, key, entry));
+  }, [projectIcons, persistIcons]);
+
+  const handleSaveCommands = useCallback(async (path: string, commands: ProjectCommand[]) => {
+    const key = path.toLowerCase();
+    await persistIcons(putSettings(projectIcons, key, { ...projectIcons[key], commands: commands.length > 0 ? commands : undefined }));
   }, [projectIcons, persistIcons]);
 
   const handleBrowseFolder = useCallback(async () => {
@@ -806,9 +808,9 @@ export default function App() {
 
   // Open a raw shell tab (no Claude wrapping) — disposable by design, not persisted across restart.
   // project === null → shell spawned in the user's home directory.
-  const handleNewShell = useCallback((project: ProjectInfo | null, shellId: string, shellName: string, sshHost?: string) => {
+  const handleNewShell = useCallback((project: ProjectInfo | null, shellId: string, shellName: string, sshHost?: string, runCommand?: string) => {
     const tabId = `terminal-shell-${Date.now()}`;
-    setTabs(prev => [...prev, { id: tabId, type: "terminal" as const, title: shellName, projectPath: project?.path || "", projectName: project?.name || "~", shellMode: "raw", shellId, sshHost, lastActiveAt: Date.now() }]);
+    setTabs(prev => [...prev, { id: tabId, type: "terminal" as const, title: shellName, projectPath: project?.path || "", projectName: project?.name || "~", shellMode: "raw", shellId, sshHost, runCommand, runOnStart: !!runCommand, lastActiveAt: Date.now() }]);
     setActiveTabId(tabId);
   }, []);
 
@@ -1237,6 +1239,15 @@ export default function App() {
     }
   }, []);
 
+  // The run button. The new tab is called after the command.
+  const handleRunCommand = useCallback((project: ProjectInfo, name: string, command: string) => {
+    runProjectCommand(tabsRef.current, project.path, command, {
+      show: handleSelectTab,
+      start: id => setTabs(prev => prev.map(t => t.id === id ? { ...t, runOnStart: true } : t)),
+      create: () => handleNewShell(project, defaultShell, name, undefined, command),
+    }).catch(() => {});
+  }, [defaultShell, handleNewShell, handleSelectTab]);
+
   // Clicking a notification goes to its tab, if that is still open.
   useEffect(() => {
     const unlisten = listen<string>("notification-clicked", ({ payload }) => {
@@ -1255,7 +1266,7 @@ export default function App() {
           <span>Loading...</span>
         </div>
       )}
-      <TabBar onPinTab={(id, pinned) => setTabs(prev => prev.map(t => t.id === id ? { ...t, pinned } : t))} onRenameTab={(id, name, shown) => setTabs(prev => prev.map(t => t.id === id ? nameTab(t, name, shown) : t))} leftovers={<LeftoverButton {...leftovers} />} tabStatus={tabStatus} tabs={tabs} entries={entries} onRenameGroup={(id, name) => setGroups(prev => prev.map(g => g.id === id ? { ...g, name } : g))} closingTabIds={closingTabIds} activeTabId={activeTabId} selectedProject={selectedProject} hoveredProjectPath={hoveredProjectPath} linkedProjectPath={activeTabProjectPath} activeTabProject={contextProject} openSessionIds={new Set(tabs.filter(t => t.sessionId).map(t => t.sessionId!))} projectIcons={projectIcons} pinnedProjects={userProjects} sidebarCollapsed={sidebarCollapsed} defaultShell={defaultShell} installedAgents={installedAgents} updateAvailable={updateInfo.updateAvailable} onExpandSidebar={() => setSidebarCollapsed(false)} onSelectTab={handleSelectTab} onCloseTab={handleCloseTab} onReorderTabs={handleReorderTabs} onNewChat={handleNewChat} onNewChatInActive={handleNewChatInActive} onNewShellInContext={handleNewShellInContext} onOpenSession={handleOpenSession} onNewShell={handleNewShell} onGoHome={handleGoHome} onOpenSettings={() => setActiveTabId("settings")} onToggleSidebar={() => setSidebarCollapsed(c => !c)} />
+      <TabBar onPinTab={(id, pinned) => setTabs(prev => prev.map(t => t.id === id ? { ...t, pinned } : t))} onRenameTab={(id, name, shown) => setTabs(prev => prev.map(t => t.id === id ? nameTab(t, name, shown) : t))} leftovers={<LeftoverButton {...leftovers} />} tabStatus={tabStatus} tabs={tabs} entries={entries} onRenameGroup={(id, name) => setGroups(prev => prev.map(g => g.id === id ? { ...g, name } : g))} closingTabIds={closingTabIds} activeTabId={activeTabId} selectedProject={selectedProject} hoveredProjectPath={hoveredProjectPath} linkedProjectPath={activeTabProjectPath} activeTabProject={contextProject} openSessionIds={new Set(tabs.filter(t => t.sessionId).map(t => t.sessionId!))} projectIcons={projectIcons} pinnedProjects={userProjects} sidebarCollapsed={sidebarCollapsed} defaultShell={defaultShell} installedAgents={installedAgents} updateAvailable={updateInfo.updateAvailable} onExpandSidebar={() => setSidebarCollapsed(false)} onSelectTab={handleSelectTab} onCloseTab={handleCloseTab} onReorderTabs={handleReorderTabs} onNewChat={handleNewChat} onNewChatInActive={handleNewChatInActive} onNewShellInContext={handleNewShellInContext} onOpenSession={handleOpenSession} onNewShell={handleNewShell} onGoHome={handleGoHome} onOpenSettings={() => setActiveTabId("settings")} onToggleSidebar={() => setSidebarCollapsed(c => !c)} onRunCommand={handleRunCommand} onSaveCommands={handleSaveCommands} />
       <div className="app-body">
       <Sidebar projects={userProjects} projectIcons={projectIcons} selectedProject={selectedProject} activeCountByProject={activeCountByProject} sidebarLayout={sidebarLayout} onLayoutChange={persistSidebarLayout} onSelectProject={handleSelectProject} onGoHome={handleGoHome} onRemoveProject={handleRemoveProject} onEditProject={(p) => setEditingProjectPath(p)} onHoverProject={setHoveredProjectPath} onOpenSettings={() => setActiveTabId("settings")} onAddProject={() => setShowProjectPicker(true)} onCollapse={() => setSidebarCollapsed(true)} activeTabId={activeTabId} linkedProjectPath={activeTabProjectPath} showRateLimit={showRateLimitInSidebar} showRateLimitCodex={showRateLimitInSidebarCodex} updateAvailable={updateInfo.updateAvailable} />
       <div className="main-content">

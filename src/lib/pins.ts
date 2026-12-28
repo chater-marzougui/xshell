@@ -12,3 +12,6 @@ export function pinnedFirst<T extends Entry>(entries: T[]): T[] {
 export function isRestorable(tab: Tab): boolean {
   return tab.shellMode === "raw" ? !!tab.pinned : !!(tab.sessionId && tab.projectPath);
 }
+
+// A restart never runs a command by itself.
+export const restored = ({ runOnStart: _, ...tab }: Tab): Tab => tab;

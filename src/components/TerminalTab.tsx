@@ -24,6 +24,7 @@ import { keyAction } from "../lib/terminalKeys";
 import { formatPaths } from "../lib/terminalPaths";
 import { DROP_PATHS_EVENT } from "../lib/pathDrag";
 import { tabName } from "../lib/tabNames";
+import { shells, typeWhenStarted } from "../lib/runCommands";
 import { useGitRepos } from "../hooks/useGitRepos";
 import { whileVisible } from "../lib/whileVisible";
 import { trackProgramStatus, type LiveState } from "../lib/programStatus";
@@ -632,6 +633,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
 
       const onExit = new Channel<number>();
       onExit.onmessage = () => {
+        shells.set(id, "ended");
         // Spawn failed before any output (e.g. claude not on PATH) — drop the loader so
         // the error message we're about to write isn't hidden behind it.
         if (!sawFirstOutputRef.current) {
@@ -661,6 +663,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
       });
 
       try {
+        shells.set(id, "starting");
         const shellMode = tabRef.current.shellMode || "claude";
         // Raw shells always use the tab's explicit shellId. Claude sessions fall back to the
         // user's default shell setting, so claude runs under the shell the user picked.
@@ -669,6 +672,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
         await invoke("spawn_terminal", { id, sessionId: tabRef.current.sessionId || null, cwd: tabRef.current.projectPath || ".", cols: term.cols, rows: term.rows, shellMode, shellCommand, shellId: effectiveShellId, agent: tabRef.current.agent || null, fullscreenRendering, forceSyncOutput, onData, onExit });
         // Typed rather than passed to the shell: it is in the history to connect again.
         if (tabRef.current.sshHost) await invoke("write_terminal", { id, data: `ssh ${tabRef.current.sshHost}\r` });
+        if (shells.get(id) === "starting") typeWhenStarted(id, tabRef.current);
         // Post-spawn nudge for ink-based TUIs (claude code). Some Ink renderers ignore the
         // very first SIGWINCH if it arrives mid-bootstrap; a delayed re-fit + forced PTY
         // resize ensures the final cols/rows are picked up cleanly even if xterm's own
@@ -679,6 +683,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
           invoke("resize_terminal", { id, cols: terminalRef.current.cols, rows: terminalRef.current.rows }).catch(() => {});
         }, 250);
       } catch (err) {
+        shells.set(id, "ended");
         setError(String(err));
         // Locally-written errors don't go through the terminal-output event, so the
         // loader wouldn't auto-clear. Dismiss it here so the message is visible.
@@ -695,6 +700,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
         // close_terminal tears down the PTY (and thus the Rust side of the channel).
         onData.onmessage = () => {};
         onExit.onmessage = () => {};
+        shells.delete(id);
         if (resizeTimer) window.clearTimeout(resizeTimer);
         onDataDisposable.dispose();
         onResizeDisposable.dispose();

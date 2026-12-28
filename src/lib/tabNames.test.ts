@@ -54,3 +54,8 @@ test("Command on a Mac, where Alt and a digit type a character", () => {
   expect(tabSlot(key("Digit2", { altKey: false, metaKey: true }), true)).toBe(1);
   expect(tabSlot(key("Digit2"), true)).toBeNull();
 });
+test("a run tab is called after its command, over the project", () => {
+  const run = tab({ shellMode: "raw", title: "Dev server", runCommand: "npm run dev" });
+  expect(tabLabels(run, "shop")).toEqual({ title: "Dev server", subtitle: "shop" });
+  expect(tabLabels({ ...run, customTitle: "Web" }, "shop")).toEqual({ title: "Web", subtitle: "shop" });
+});
