@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { detectPlatform } from "../shells";
 import type { ProjectCommand, ProjectSettings, Tab } from "../types";
 
 export interface Suggested { name: string; command: string }
@@ -38,9 +39,16 @@ async function watch(id: string) {
 // A tab left in "typing" would only ever be shown, so a failed call puts it back.
 const orUp = <T>(id: string, call: Promise<T>) => call.catch(e => { shells.set(id, "up"); throw e; });
 
-async function typeCommand(id: string, command: string) {
+// Keys that empty the line at a prompt, so half-typed text is not joined to the command.
+function clearLine(shellId?: string): string {
+  if (shellId !== "powershell" && shellId !== "pwsh" && shellId !== "cmd") return "\x05\x15"; // Ctrl+E, Ctrl+U
+  // Escape. On Windows a bare one in front of text is read as Alt+letter, so it goes as ConPTY's own key event.
+  return detectPlatform() === "windows" ? "\x1b[27;1;27;1;0;1_" : "\x1b";
+}
+
+async function typeCommand(id: string, command: string, clear = "") {
   shells.set(id, "typing");
-  await orUp(id, invoke("write_terminal", { id, data: `${command}\r` }));
+  await orUp(id, invoke("write_terminal", { id, data: `${clear}${command}\r` }));
   watch(id);
 }
 
@@ -54,7 +62,7 @@ export function typeWhenStarted(id: string, tab: Tab) {
 export async function runProjectCommand(tabs: Tab[], projectPath: string, command: string,
   to: { show: (id: string) => void; start: (id: string) => void; create: () => void }) {
   const project = projectPath.toLowerCase();
-  for (const { id } of tabs.filter(t => t.runCommand === command && t.projectPath?.toLowerCase() === project)) {
+  for (const { id, shellId } of tabs.filter(t => t.runCommand === command && t.projectPath?.toLowerCase() === project)) {
     const state = shells.get(id);
     if (state === "ended") continue;
     // Not started yet: it types the command itself when it is.
@@ -64,7 +72,7 @@ export async function runProjectCommand(tabs: Tab[], projectPath: string, comman
     if (!await orUp(id, invoke<boolean>("terminal_is_open", { id }))) { shells.set(id, "ended"); continue; }
     to.show(id);
     if (await orUp(id, busy(id))) shells.set(id, "up");
-    else await typeCommand(id, command);
+    else await typeCommand(id, command, clearLine(shellId));
     return;
   }
   to.create();

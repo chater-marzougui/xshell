@@ -11,7 +11,7 @@ beforeEach(() => {
   open = true; busy = false;
   invoke.mockReset().mockImplementation(async (cmd: string) => cmd === "terminal_is_open" ? open : cmd === "terminal_is_busy" ? busy : undefined);
 });
-afterEach(async () => { await vi.runAllTimersAsync(); shells.clear(); vi.useRealTimers(); });
+afterEach(async () => { await vi.runAllTimersAsync(); shells.clear(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 const written = () => invoke.mock.calls.filter(c => c[0] === "write_terminal").map(c => [c[1].id, c[1].data]);
 const tab = (id: string, over: Partial<Tab> = {}): Tab => ({ id, type: "terminal", title: "Dev", shellMode: "raw", projectPath: "C:\\My Work\\shop", runCommand: "npm run dev", ...over });
@@ -53,7 +53,7 @@ test("an idle shell gets the command again, exactly as written", async () => {
   const to = await run([tab("t", { runCommand: command })], asked(), command);
   expect(to.show).toHaveBeenCalledWith("t");
   expect(to.create).not.toHaveBeenCalled();
-  expect(written()).toEqual([["t", `${command}\r`]]);
+  expect(written()).toEqual([["t", `\x05\x15${command}\r`]]);
 });
 
 test("a running program gets nothing typed", async () => {
@@ -136,4 +136,20 @@ test("a command that could not be typed into a new shell can be asked for again"
   typeWhenStarted("t", tab("t", { runOnStart: true }));
   await vi.advanceTimersByTimeAsync(0);
   expect(shells.get("t")).toBe("up");
+});
+
+test("half-typed text is cleared in the same write, the way each shell understands", async () => {
+  // Windows: a bare Escape would be read together with the next letter as Alt+letter.
+  const escape = "\x1b[27;1;27;1;0;1_";
+  for (const [os, shellId, clear] of [
+    ["Windows", "powershell", escape], ["Windows", "pwsh", escape], ["Windows", "cmd", escape], ["Windows", "gitbash", "\x05\x15"],
+    ["Linux", "pwsh", "\x1b"], ["Linux", "bash", "\x05\x15"], ["Macintosh", "zsh", "\x05\x15"], ["Linux", "fish", "\x05\x15"],
+  ]) {
+    vi.stubGlobal("navigator", { userAgent: os });
+    shells.set("t", "up");
+    invoke.mockClear();
+    await run([tab("t", { shellId })]);
+    expect(written(), `${os} ${shellId}`).toEqual([["t", `${clear}npm run dev\r`]]);
+    await vi.runAllTimersAsync();
+  }
 });
