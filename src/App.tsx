@@ -2,6 +2,10 @@ import { LeftoverButton, LeftoverQuestion } from "./components/Leftovers";
 import { useLeftovers } from "./hooks/useLeftovers";
 import type { LeftoverMode } from "./lib/leftovers";
 import { followSession, nameTab } from "./lib/tabNames";
+import { isRestorable, pinnedFirst } from "./lib/pins";
+import { visibleNews } from "./lib/gitNews";
+import { useRemoteNews } from "./hooks/useRemoteNews";
+import { RemoteNotice } from "./components/RemoteNotice";
 import { listen } from "@tauri-apps/api/event";
 import { useState, useEffect, useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -106,6 +110,7 @@ export default function App() {
   // When on (default), a newly opened agent terminal shows the file-explorer panel immediately.
   const [fileExplorerOnStart, setFileExplorerOnStart] = useState(true);
   const [notifications, setNotifications] = useState(true);
+  const [checkRemote, setCheckRemote] = useState(true);
   const [leftoverMode, setLeftoverMode] = useState<LeftoverMode>("ask");
   const [contextTreeEnabled, setContextTreeEnabled] = useState(true);
   // Both default to true: setting up the statusline hook is the meaningful gesture, the
@@ -213,7 +218,7 @@ export default function App() {
     (async () => {
       try {
         const store = await load("settings.json", { defaults: {}, autoSave: true });
-        const [paths, icons, savedTabs, savedGroups, gitLazy, bgColor, aot, shell, ctxEnabled, defFont, gitTree, fileExpOnStart, storedLayout, rlSidebar, rowMetrics, storedTheme, fsRender, termHeaderStats, projectStatsChart, statsView, syncOut, eagerInit, webgl, fontWeight, defAgent, rowMetricsCodex, rlSidebarCodex, rowMetricsOpencode, notify, leftover] = await Promise.all([
+        const [paths, icons, savedTabs, savedGroups, gitLazy, bgColor, aot, shell, ctxEnabled, defFont, gitTree, fileExpOnStart, storedLayout, rlSidebar, rowMetrics, storedTheme, fsRender, termHeaderStats, projectStatsChart, statsView, syncOut, eagerInit, webgl, fontWeight, defAgent, rowMetricsCodex, rlSidebarCodex, rowMetricsOpencode, notify, leftover, remoteCheck] = await Promise.all([
           store.get<string[]>("project_paths"),
           store.get<Record<string, ProjectSettings>>("project_icons"),
           store.get<Tab[]>("open_tabs"),
@@ -244,6 +249,7 @@ export default function App() {
           store.get<boolean>("session_row_metrics_opencode"),
           store.get<boolean>("notifications"),
           store.get<LeftoverMode>("closed_tab_programs"),
+          store.get<boolean>("check_remote"),
         ]);
         // Layout: prefer the explicit `sidebar_layout` if present; otherwise migrate
         // from the flat `project_paths` list by wrapping each path in a project item.
@@ -270,6 +276,7 @@ export default function App() {
         if (typeof gitTree === "boolean") setGitChangesTree(gitTree);
         if (typeof fileExpOnStart === "boolean") setFileExplorerOnStart(fileExpOnStart);
         if (typeof notify === "boolean") setNotifications(notify);
+        if (typeof remoteCheck === "boolean") setCheckRemote(remoteCheck);
         if (leftover === "ask" || leftover === "stop" || leftover === "keep") setLeftoverMode(leftover);
         if (typeof fsRender === "boolean") setFullscreenRendering(fsRender);
         if (typeof syncOut === "boolean") setForceSyncOutput(syncOut);
@@ -286,7 +293,7 @@ export default function App() {
         if (typeof rowMetricsOpencode === "boolean") setShowSessionRowMetricsOpencode(rowMetricsOpencode);
         // Restore only tabs that have a real sessionId (not abandoned "New Chat" tabs)
         if (savedTabs?.length) {
-          const restorable = savedTabs.filter(t => t.sessionId && t.projectPath);
+          const restorable = savedTabs.filter(isRestorable);
           if (restorable.length) {
             // First, filter groups: keep only those whose leaves are all restorable.
             const restoredIds = new Set(restorable.map(t => t.id));
@@ -477,6 +484,11 @@ export default function App() {
   const persistLeftoverMode = useCallback(async (mode: LeftoverMode) => {
     setLeftoverMode(mode);
     try { const store = await load("settings.json", { defaults: {}, autoSave: true }); await store.set("closed_tab_programs", mode); } catch (_) {}
+  }, []);
+
+  const persistCheckRemote = useCallback(async (enabled: boolean) => {
+    setCheckRemote(enabled);
+    try { const store = await load("settings.json", { defaults: {}, autoSave: true }); await store.set("check_remote", enabled); } catch (_) {}
   }, []);
 
   const persistNotifications = useCallback(async (enabled: boolean) => {
@@ -761,6 +773,7 @@ export default function App() {
 
   const [closingTabIds, setClosingTabIds] = useState<Set<string>>(new Set());
 
+  const remote = useRemoteNews(tabs.flatMap(t => t.projectPath || []), tabsRestored && checkRemote);
   const leftovers = useLeftovers(tabs.map(t => t.id), tabsRestored, leftoverMode);
 
   const handleCloseTab = useCallback((id: string) => {
@@ -773,6 +786,7 @@ export default function App() {
       setTabs(prev => prev.filter(t => !memberIds.includes(t.id)));
       return;
     }
+    if (tabsRef.current.find(t => t.id === id)?.pinned) return;
     // Standalone tab close (existing animated path).
     setClosingTabIds(prev => new Set(prev).add(id));
     if (activeTabId === id) {
@@ -948,7 +962,7 @@ export default function App() {
         out.push({ kind: "tab", id: t.id, tab: t });
       }
     }
-    return out;
+    return pinnedFirst(out);
   }, [tabs, groups]);
 
   // Dissolve a group when it has 0 or 1 leaves left; 1-leaf groups are pointless.
@@ -1196,13 +1210,13 @@ export default function App() {
           <span>Loading...</span>
         </div>
       )}
-      <TabBar onRenameTab={(id, name, shown) => setTabs(prev => prev.map(t => t.id === id ? nameTab(t, name, shown) : t))} leftovers={<LeftoverButton {...leftovers} />} tabStatus={tabStatus} tabs={tabs} entries={entries} onRenameGroup={(id, name) => setGroups(prev => prev.map(g => g.id === id ? { ...g, name } : g))} closingTabIds={closingTabIds} activeTabId={activeTabId} selectedProject={selectedProject} hoveredProjectPath={hoveredProjectPath} linkedProjectPath={activeTabProjectPath} activeTabProject={contextProject} openSessionIds={new Set(tabs.filter(t => t.sessionId).map(t => t.sessionId!))} projectIcons={projectIcons} pinnedProjects={userProjects} sidebarCollapsed={sidebarCollapsed} defaultShell={defaultShell} installedAgents={installedAgents} updateAvailable={updateInfo.updateAvailable} onExpandSidebar={() => setSidebarCollapsed(false)} onSelectTab={handleSelectTab} onCloseTab={handleCloseTab} onReorderTabs={handleReorderTabs} onNewChat={handleNewChat} onNewChatInActive={handleNewChatInActive} onNewShellInContext={handleNewShellInContext} onOpenSession={handleOpenSession} onNewShell={handleNewShell} onGoHome={handleGoHome} onOpenSettings={() => setActiveTabId("settings")} onToggleSidebar={() => setSidebarCollapsed(c => !c)} />
+      <TabBar onPinTab={(id, pinned) => setTabs(prev => prev.map(t => t.id === id ? { ...t, pinned } : t))} onRenameTab={(id, name, shown) => setTabs(prev => prev.map(t => t.id === id ? nameTab(t, name, shown) : t))} leftovers={<LeftoverButton {...leftovers} />} tabStatus={tabStatus} tabs={tabs} entries={entries} onRenameGroup={(id, name) => setGroups(prev => prev.map(g => g.id === id ? { ...g, name } : g))} closingTabIds={closingTabIds} activeTabId={activeTabId} selectedProject={selectedProject} hoveredProjectPath={hoveredProjectPath} linkedProjectPath={activeTabProjectPath} activeTabProject={contextProject} openSessionIds={new Set(tabs.filter(t => t.sessionId).map(t => t.sessionId!))} projectIcons={projectIcons} pinnedProjects={userProjects} sidebarCollapsed={sidebarCollapsed} defaultShell={defaultShell} installedAgents={installedAgents} updateAvailable={updateInfo.updateAvailable} onExpandSidebar={() => setSidebarCollapsed(false)} onSelectTab={handleSelectTab} onCloseTab={handleCloseTab} onReorderTabs={handleReorderTabs} onNewChat={handleNewChat} onNewChatInActive={handleNewChatInActive} onNewShellInContext={handleNewShellInContext} onOpenSession={handleOpenSession} onNewShell={handleNewShell} onGoHome={handleGoHome} onOpenSettings={() => setActiveTabId("settings")} onToggleSidebar={() => setSidebarCollapsed(c => !c)} />
       <div className="app-body">
       <Sidebar projects={userProjects} projectIcons={projectIcons} selectedProject={selectedProject} activeCountByProject={activeCountByProject} sidebarLayout={sidebarLayout} onLayoutChange={persistSidebarLayout} onSelectProject={handleSelectProject} onGoHome={handleGoHome} onRemoveProject={handleRemoveProject} onEditProject={(p) => setEditingProjectPath(p)} onHoverProject={setHoveredProjectPath} onOpenSettings={() => setActiveTabId("settings")} onAddProject={() => setShowProjectPicker(true)} onCollapse={() => setSidebarCollapsed(true)} activeTabId={activeTabId} linkedProjectPath={activeTabProjectPath} showRateLimit={showRateLimitInSidebar} showRateLimitCodex={showRateLimitInSidebarCodex} updateAvailable={updateInfo.updateAvailable} />
       <div className="main-content">
         {/* Settings view — hidden unless activeTabId === 'settings' */}
         <div style={{ display: showSettings ? "flex" : "none", flex: 1, overflow: "hidden" }}>
-          <SettingsView theme={theme} onSetTheme={persistTheme} defaultAgent={defaultAgent} onSetDefaultAgent={persistDefaultAgent} gitLazyPolling={gitLazyPolling} onSetGitLazyPolling={persistGitLazyPolling} gitChangesTree={gitChangesTree} onSetGitChangesTree={persistGitChangesTree} fileExplorerOnStart={fileExplorerOnStart} onSetFileExplorerOnStart={persistFileExplorerOnStart} contextTreeEnabled={contextTreeEnabled} onSetContextTreeEnabled={persistContextTreeEnabled} terminalBgColor={terminalBgColor} onSetTerminalBgColor={persistTerminalBgColor} defaultTerminalFontSize={defaultTerminalFontSize} onSetDefaultTerminalFontSize={persistDefaultTerminalFontSize} notifications={notifications} onSetNotifications={persistNotifications} leftoverMode={leftoverMode} onSetLeftoverMode={persistLeftoverMode} alwaysOnTop={alwaysOnTop} onSetAlwaysOnTop={persistAlwaysOnTop} defaultShell={defaultShell} onSetDefaultShell={persistDefaultShell} fullscreenRendering={fullscreenRendering} onSetFullscreenRendering={persistFullscreenRendering} forceSyncOutput={forceSyncOutput} onSetForceSyncOutput={persistForceSyncOutput} webglRendering={webglRendering} onSetWebglRendering={persistWebglRendering} terminalFontWeight={terminalFontWeight} onSetTerminalFontWeight={persistTerminalFontWeight} eagerInitTabs={eagerInitTabs} onSetEagerInitTabs={persistEagerInitTabs} showRateLimitInSidebar={showRateLimitInSidebar} onSetShowRateLimitInSidebar={persistShowRateLimitInSidebar} showSessionRowMetrics={showSessionRowMetrics} onSetShowSessionRowMetrics={persistShowSessionRowMetrics} showSessionRowMetricsCodex={showSessionRowMetricsCodex} onSetShowSessionRowMetricsCodex={persistShowSessionRowMetricsCodex} showSessionRowMetricsOpencode={showSessionRowMetricsOpencode} onSetShowSessionRowMetricsOpencode={persistShowSessionRowMetricsOpencode} showRateLimitInSidebarCodex={showRateLimitInSidebarCodex} onSetShowRateLimitInSidebarCodex={persistShowRateLimitInSidebarCodex} showTerminalHeaderStats={showTerminalHeaderStats} onSetShowTerminalHeaderStats={persistShowTerminalHeaderStats} showProjectStatsChart={showProjectStatsChart} onSetShowProjectStatsChart={persistShowProjectStatsChart} updateInfo={updateInfo} />
+          <SettingsView theme={theme} onSetTheme={persistTheme} defaultAgent={defaultAgent} onSetDefaultAgent={persistDefaultAgent} gitLazyPolling={gitLazyPolling} onSetGitLazyPolling={persistGitLazyPolling} gitChangesTree={gitChangesTree} onSetGitChangesTree={persistGitChangesTree} fileExplorerOnStart={fileExplorerOnStart} onSetFileExplorerOnStart={persistFileExplorerOnStart} contextTreeEnabled={contextTreeEnabled} onSetContextTreeEnabled={persistContextTreeEnabled} terminalBgColor={terminalBgColor} onSetTerminalBgColor={persistTerminalBgColor} defaultTerminalFontSize={defaultTerminalFontSize} onSetDefaultTerminalFontSize={persistDefaultTerminalFontSize} notifications={notifications} onSetNotifications={persistNotifications} checkRemote={checkRemote} onSetCheckRemote={persistCheckRemote} leftoverMode={leftoverMode} onSetLeftoverMode={persistLeftoverMode} alwaysOnTop={alwaysOnTop} onSetAlwaysOnTop={persistAlwaysOnTop} defaultShell={defaultShell} onSetDefaultShell={persistDefaultShell} fullscreenRendering={fullscreenRendering} onSetFullscreenRendering={persistFullscreenRendering} forceSyncOutput={forceSyncOutput} onSetForceSyncOutput={persistForceSyncOutput} webglRendering={webglRendering} onSetWebglRendering={persistWebglRendering} terminalFontWeight={terminalFontWeight} onSetTerminalFontWeight={persistTerminalFontWeight} eagerInitTabs={eagerInitTabs} onSetEagerInitTabs={persistEagerInitTabs} showRateLimitInSidebar={showRateLimitInSidebar} onSetShowRateLimitInSidebar={persistShowRateLimitInSidebar} showSessionRowMetrics={showSessionRowMetrics} onSetShowSessionRowMetrics={persistShowSessionRowMetrics} showSessionRowMetricsCodex={showSessionRowMetricsCodex} onSetShowSessionRowMetricsCodex={persistShowSessionRowMetricsCodex} showSessionRowMetricsOpencode={showSessionRowMetricsOpencode} onSetShowSessionRowMetricsOpencode={persistShowSessionRowMetricsOpencode} showRateLimitInSidebarCodex={showRateLimitInSidebarCodex} onSetShowRateLimitInSidebarCodex={persistShowRateLimitInSidebarCodex} showTerminalHeaderStats={showTerminalHeaderStats} onSetShowTerminalHeaderStats={persistShowTerminalHeaderStats} showProjectStatsChart={showProjectStatsChart} onSetShowProjectStatsChart={persistShowProjectStatsChart} updateInfo={updateInfo} />
         </div>
         {/* Home view — hidden when a terminal tab is active */}
         <div style={{ display: showHome ? "flex" : "none", flex: 1, overflow: "hidden" }}>
@@ -1300,7 +1314,11 @@ export default function App() {
         const settings = projectIcons[editingProjectPath.toLowerCase()] || {};
         return <ProjectEditorDialog project={proj} settings={settings} onSave={(s) => handleSaveProjectSettings(editingProjectPath, s)} onClose={() => setEditingProjectPath(null)} />;
       })()}
-      <LeftoverQuestion {...leftovers} />
+      <div className="notices">
+        <LeftoverQuestion {...leftovers} />
+        {visibleNews(remote.news, remote.declined, tabs.filter(t => tabStatus[t.id] === "working" && t.projectPath).map(t => t.projectPath!))
+          .map(n => <RemoteNotice key={n.repo + n.commit} news={n} onLater={() => remote.decline(n)} />)}
+      </div>
       {updateDialogOpen && <UpdateDialog info={updateInfo} onDismiss={dismissUpdateDialog} />}
     </div>
   );

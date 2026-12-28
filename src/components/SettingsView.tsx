@@ -32,6 +32,8 @@ interface SettingsViewProps {
   defaultTerminalFontSize: number;
   onSetDefaultTerminalFontSize: (size: number) => void;
   notifications: boolean;
+  checkRemote: boolean;
+  onSetCheckRemote: (enabled: boolean) => void;
   leftoverMode: LeftoverMode;
   onSetLeftoverMode: (mode: LeftoverMode) => void;
   onSetNotifications: (enabled: boolean) => void;
@@ -172,7 +174,7 @@ function Section({ title, description, children }: { title: string; description?
   );
 }
 
-export function SettingsView({ theme, onSetTheme, defaultAgent, onSetDefaultAgent, gitLazyPolling, onSetGitLazyPolling, gitChangesTree, onSetGitChangesTree, fileExplorerOnStart, onSetFileExplorerOnStart, contextTreeEnabled, onSetContextTreeEnabled, terminalBgColor, onSetTerminalBgColor, defaultTerminalFontSize, onSetDefaultTerminalFontSize, notifications, leftoverMode, onSetLeftoverMode, onSetNotifications, alwaysOnTop, onSetAlwaysOnTop, defaultShell, onSetDefaultShell, fullscreenRendering, onSetFullscreenRendering, forceSyncOutput, onSetForceSyncOutput, webglRendering, onSetWebglRendering, terminalFontWeight, onSetTerminalFontWeight, eagerInitTabs, onSetEagerInitTabs, showRateLimitInSidebar, onSetShowRateLimitInSidebar, showSessionRowMetrics, onSetShowSessionRowMetrics, showSessionRowMetricsCodex, onSetShowSessionRowMetricsCodex, showSessionRowMetricsOpencode, onSetShowSessionRowMetricsOpencode, showRateLimitInSidebarCodex, onSetShowRateLimitInSidebarCodex, showTerminalHeaderStats, onSetShowTerminalHeaderStats, showProjectStatsChart, onSetShowProjectStatsChart, updateInfo }: SettingsViewProps) {
+export function SettingsView({ theme, onSetTheme, defaultAgent, onSetDefaultAgent, gitLazyPolling, onSetGitLazyPolling, gitChangesTree, onSetGitChangesTree, fileExplorerOnStart, onSetFileExplorerOnStart, contextTreeEnabled, onSetContextTreeEnabled, terminalBgColor, onSetTerminalBgColor, defaultTerminalFontSize, onSetDefaultTerminalFontSize, notifications, checkRemote, onSetCheckRemote, leftoverMode, onSetLeftoverMode, onSetNotifications, alwaysOnTop, onSetAlwaysOnTop, defaultShell, onSetDefaultShell, fullscreenRendering, onSetFullscreenRendering, forceSyncOutput, onSetForceSyncOutput, webglRendering, onSetWebglRendering, terminalFontWeight, onSetTerminalFontWeight, eagerInitTabs, onSetEagerInitTabs, showRateLimitInSidebar, onSetShowRateLimitInSidebar, showSessionRowMetrics, onSetShowSessionRowMetrics, showSessionRowMetricsCodex, onSetShowSessionRowMetricsCodex, showSessionRowMetricsOpencode, onSetShowSessionRowMetricsOpencode, showRateLimitInSidebarCodex, onSetShowRateLimitInSidebarCodex, showTerminalHeaderStats, onSetShowTerminalHeaderStats, showProjectStatsChart, onSetShowProjectStatsChart, updateInfo }: SettingsViewProps) {
   const [active, setActive] = useState<Category>("appearance");
   const [wizardOpen, setWizardOpen] = useState(false);
   // Has the user run the wizard? Drives the disabled-state of the rate-limit + session-row
@@ -443,6 +445,11 @@ export function SettingsView({ theme, onSetTheme, defaultAgent, onSetDefaultAgen
               <Section title="Notifications" description="When you are in another tab or app.">
                 <SettingRow title="Tell me when an agent needs me" description="Shows a Windows notification when an agent finishes or asks something. Click it to open the tab.">
                   <Toggle checked={notifications} onChange={onSetNotifications} />
+                </SettingRow>
+              </Section>
+              <Section title="Git" description="For the projects you have open.">
+                <SettingRow title="Check for new commits" description="Asks the remote every 15 minutes and offers to pull. Nothing changes in your files until you do.">
+                  <Toggle checked={checkRemote} onChange={onSetCheckRemote} />
                 </SettingRow>
               </Section>
               <Section title="Closing tabs" description="Dev servers and other programs a tab leaves running when you close it.">

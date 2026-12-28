@@ -48,3 +48,10 @@ test("a renamed sketch keeps its tab", () => {
   expect(renameFile(s, "a", "c").active).toBe("b");
   expect(renameFile(openFile(s, "a", { sketch: true }), "a", "c").active).toBe("c");
 });
+
+test("changes to the same path in two repositories are two tabs", () => {
+  let s = openFile(NO_FILES, "README.md", { diff: "unstaged", repo: "/p/web", keep: true });
+  s = openFile(s, "README.md", { diff: "unstaged", repo: "/p/api", keep: true });
+  expect(s.files.map(f => f.repo)).toEqual(["/p/web", "/p/api"]);
+  expect(s.active).toBe(fileKey(s.files[1]));
+});

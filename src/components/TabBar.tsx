@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useLayoutEffect, useCallback } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { X, Minus, Square, X as XIcon, Plus, ChevronDown, ChevronLeft, ChevronRight, Network, Terminal as TerminalIcon, Command, Settings, Bot } from "lucide-react";
+import { X, Minus, Square, X as XIcon, Plus, ChevronDown, ChevronLeft, ChevronRight, Network, Pin, Terminal as TerminalIcon, Command, Settings, Bot } from "lucide-react";
 import { ShellIcon } from "./ShellIcon";
 import { AGENT_IDS, AGENTS, AgentIcon, type AgentId } from "../agents";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -27,6 +27,23 @@ const SPRITE_PIXEL = 2;
 function WorkingSprite() {
   const [{ src, width }] = useState(() => WORKING_SHEETS[Math.floor(Math.random() * WORKING_SHEETS.length)]);
   return <span className="tab-sprite" style={{ width: width * SPRITE_PIXEL }}><img src={src} alt="" draggable={false} /></span>;
+}
+
+function TabMenu({ x, y, items, onClose }: { x: number; y: number; items: ([string, () => void] | false | undefined)[]; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const down = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) onClose(); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } };
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("keydown", key, true);
+    window.addEventListener("blur", onClose);
+    return () => { window.removeEventListener("pointerdown", down, true); window.removeEventListener("keydown", key, true); window.removeEventListener("blur", onClose); };
+  }, [onClose]);
+  return (
+    <div className="ctx-menu" role="menu" ref={ref} style={{ top: y, left: x }}>
+      {items.map(item => item && <div key={item[0]} className="ctx-item" role="menuitem" onClick={() => { onClose(); item[1](); }}>{item[0]}</div>)}
+    </div>
+  );
 }
 
 // Enter or clicking elsewhere keeps the name, Escape drops it.
@@ -94,6 +111,7 @@ interface TabBarProps {
   onOpenSession: (session: SessionInfo, project: ProjectInfo) => void;
   onNewShell: (project: ProjectInfo | null, shellId: string, shellName: string) => void;
   onRenameGroup: (groupId: string, name: string) => void;
+  onPinTab: (id: string, pinned: boolean) => void;
   onRenameTab: (id: string, name: string, shown: string) => void;
   onGoHome: () => void;
   onOpenSettings: () => void;
@@ -260,7 +278,7 @@ function TabTooltip({ text, rect }: { text: string; rect: DOMRect }) {
   return <div className="tab-tooltip" ref={ref} style={style}>{text}</div>;
 }
 
-export function TabBar({ onRenameTab, leftovers, tabStatus, tabs, entries, closingTabIds, activeTabId, selectedProject, hoveredProjectPath, linkedProjectPath, activeTabProject, openSessionIds, projectIcons, pinnedProjects, sidebarCollapsed, defaultShell, installedAgents, updateAvailable, onExpandSidebar, onSelectTab, onCloseTab, onReorderTabs, onNewChat, onNewChatInActive, onNewShellInContext, onOpenSession, onNewShell, onRenameGroup, onGoHome, onOpenSettings, onToggleSidebar }: TabBarProps) {
+export function TabBar({ onPinTab, onRenameTab, leftovers, tabStatus, tabs, entries, closingTabIds, activeTabId, selectedProject, hoveredProjectPath, linkedProjectPath, activeTabProject, openSessionIds, projectIcons, pinnedProjects, sidebarCollapsed, defaultShell, installedAgents, updateAvailable, onExpandSidebar, onSelectTab, onCloseTab, onReorderTabs, onNewChat, onNewChatInActive, onNewShellInContext, onOpenSession, onNewShell, onRenameGroup, onGoHome, onOpenSettings, onToggleSidebar }: TabBarProps) {
   const appWindow = getCurrentWindow();
   const highlightPath = hoveredProjectPath || linkedProjectPath || selectedProject?.path || null;
   const [dropdown, setDropdown] = useState<{ rect: DOMRect; el: HTMLElement } | null>(null);
@@ -290,6 +308,8 @@ export function TabBar({ onRenameTab, leftovers, tabStatus, tabs, entries, closi
     if (document.activeElement !== document.body) return;
     [...document.querySelectorAll<HTMLElement>(".work-area .xterm-helper-textarea")].find(e => e.offsetParent)?.focus();
   });
+  const [menu, setMenu] = useState<{ x: number; y: number; id: string; tab?: Tab } | null>(null);
+  const openMenu = (e: React.MouseEvent, id: string, tab?: Tab) => { e.preventDefault(); setTooltip(null); setMenu({ x: Math.min(e.clientX, window.innerWidth - 170), y: e.clientY, id, tab }); };
   const showSlots = useTabShortcuts(entries.map(e => e.id), onSelectTab, isMac);
   const slotNumber = (i: number) => showSlots && i < 9 ? <span className="tab-slot">{i + 1}</span> : null;
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -388,7 +408,7 @@ export function TabBar({ onRenameTab, leftovers, tabStatus, tabs, entries, closi
               const tooltipText = `${g.name} — ${leafCount} pane${leafCount === 1 ? "" : "s"}`;
               const isRenaming = renamingId === g.id;
               return (
-                <div key={g.id} data-idx={i} className={`tab-item tab-group-item ${isActive ? "active" : ""} ${isDragging ? "tab-dragging" : ""}`} onPointerDown={(e) => onEntryPointerDown(e, i)} onClick={() => { if (!isRenaming) onSelectTab(g.id); }} onDoubleClick={() => startRename(g.id)} onContextMenu={(e) => { e.preventDefault(); startRename(g.id); }} onMouseEnter={(e) => { if (!isRenaming) setTooltip({ text: tooltipText, rect: e.currentTarget.getBoundingClientRect() }); }} onMouseLeave={() => setTooltip(null)}>
+                <div key={g.id} data-idx={i} className={`tab-item tab-group-item ${isActive ? "active" : ""} ${isDragging ? "tab-dragging" : ""}`} onPointerDown={(e) => onEntryPointerDown(e, i)} onClick={() => { if (!isRenaming) onSelectTab(g.id); }} onDoubleClick={() => startRename(g.id)} onContextMenu={(e) => openMenu(e, g.id)} onMouseEnter={(e) => { if (!isRenaming) setTooltip({ text: tooltipText, rect: e.currentTarget.getBoundingClientRect() }); }} onMouseLeave={() => setTooltip(null)}>
                   {showDropBefore && <div className="tab-drop-line tab-drop-line-before" />}
                   {slotNumber(i)}
                   <Layers size={13} className="tab-group-icon" />
@@ -419,7 +439,7 @@ export function TabBar({ onRenameTab, leftovers, tabStatus, tabs, entries, closi
             const isRenaming = renamingId === tab.id;
             const tooltipText = displaySubtitle ? `${displayTitle} — ${displaySubtitle}` : displayTitle;
             return (
-              <div key={tab.id} data-idx={i} data-drag-id={tab.id} className={`tab-item ${tab.id === activeTabId ? "active" : ""} ${isClosing ? "tab-closing" : ""} ${isRawShell ? "tab-raw-shell" : `tab-agent-${tab.agent || "claude"}`} ${isDragging ? "tab-dragging" : ""}`} onPointerDown={(e) => onEntryPointerDown(e, i)} onClick={() => { if (!isClosing && !isRenaming) onSelectTab(tab.id); }} onDoubleClick={() => { if (!isClosing) startRename(tab.id); }} onContextMenu={(e) => { e.preventDefault(); if (!isClosing) startRename(tab.id); }} onMouseEnter={(e) => { if (!isRenaming) setTooltip({ text: tooltipText, rect: e.currentTarget.getBoundingClientRect() }); }} onMouseLeave={() => setTooltip(null)}>
+              <div key={tab.id} data-idx={i} data-drag-id={tab.id} className={`tab-item ${tab.id === activeTabId ? "active" : ""} ${isClosing ? "tab-closing" : ""} ${isRawShell ? "tab-raw-shell" : `tab-agent-${tab.agent || "claude"}`} ${isDragging ? "tab-dragging" : ""}`} onPointerDown={(e) => onEntryPointerDown(e, i)} onClick={() => { if (!isClosing && !isRenaming) onSelectTab(tab.id); }} onDoubleClick={() => { if (!isClosing) startRename(tab.id); }} onContextMenu={(e) => { if (isClosing) e.preventDefault(); else openMenu(e, tab.id, tab); }} onMouseEnter={(e) => { if (!isRenaming) setTooltip({ text: tooltipText, rect: e.currentTarget.getBoundingClientRect() }); }} onMouseLeave={() => setTooltip(null)}>
                 {showDropBefore && <div className="tab-drop-line tab-drop-line-before" />}
                 {slotNumber(i)}
                 {isRawShell
@@ -434,9 +454,11 @@ export function TabBar({ onRenameTab, leftovers, tabStatus, tabs, entries, closi
                   {displaySubtitle && <span className="tab-item-project">{displaySubtitle}</span>}
                 </div>
                 <StatusDot status={tabStatus[tab.id]} />
-                <div className="tab-item-close" onDoubleClick={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onCloseTab(tab.id); }}>
-                  <X size={11} />
-                </div>
+                {tab.pinned
+                  ? <Pin size={11} className="tab-pin" aria-label="Pinned" />
+                  : <div className="tab-item-close" onDoubleClick={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onCloseTab(tab.id); }}>
+                      <X size={11} />
+                    </div>}
                 {showDropAfter && <div className="tab-drop-line tab-drop-line-after" />}
               </div>
             );
@@ -469,6 +491,13 @@ export function TabBar({ onRenameTab, leftovers, tabStatus, tabs, entries, closi
         );
       })()}
 
+      {menu && (
+        <TabMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={[
+          ["Rename", () => startRename(menu.id)],
+          menu.tab && [menu.tab.pinned ? "Unpin" : "Pin", () => onPinTab(menu.id, !menu.tab!.pinned)],
+          !menu.tab?.pinned && ["Close", () => onCloseTab(menu.id)],
+        ]} />
+      )}
       <div className="tab-bar-drag" data-tauri-drag-region />
 
       {leftovers}

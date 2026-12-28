@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { ArrowUp, Check, Sparkles } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Sparkles } from "lucide-react";
 import { AGENTS, type AgentId } from "../agents";
 import type { GitStatus } from "../types";
+import { PULLED_EVENT } from "../lib/gitNews";
 
 const WRITERS: AgentId[] = ["claude", "codex", "opencode"];
 
@@ -17,7 +18,7 @@ interface Props {
   onDone: () => void;
 }
 
-type Busy = "commit" | "push" | "write";
+type Busy = "commit" | "push" | "pull" | "write";
 
 export function CommitBox({ cwd, agent, status, stagedCount, message, onMessage, onDone }: Props) {
   const [busy, setBusy] = useState<Busy | null>(null);
@@ -25,6 +26,7 @@ export function CommitBox({ cwd, agent, status, stagedCount, message, onMessage,
   const total = new Set(status.files.map(f => f.path)).size;
   const all = stagedCount === 0; // nothing kept yet: commit every change
   const canPush = status.ahead > 0 || !status.has_upstream;
+  const canPull = status.behind > 0;
 
   const run = async (what: Busy, work: () => Promise<void>) => {
     if (busy) return;
@@ -36,9 +38,10 @@ export function CommitBox({ cwd, agent, status, stagedCount, message, onMessage,
   };
   const commit = () => run("commit", async () => { await invoke("git_commit", { cwd, message, all }); onMessage(""); });
   const push = () => run("push", () => invoke("git_push", { cwd }));
+  const pull = () => run("pull", async () => { await invoke("git_pull", { cwd }); window.dispatchEvent(new CustomEvent(PULLED_EVENT, { detail: cwd })); });
   const write = () => run("write", async () => onMessage(await invoke<string>("write_commit_message", { cwd, agent, all })));
 
-  if (total === 0 && !canPush && !error) return null;
+  if (total === 0 && !canPush && !canPull && !error) return null;
   return (
     <div className="commit-box">
       {total > 0 && (
@@ -57,6 +60,11 @@ export function CommitBox({ cwd, agent, status, stagedCount, message, onMessage,
         {total > 0 && (
           <button className="btn btn-primary" disabled={!!busy || !message.trim()} onClick={commit} title={all ? "Commit every change below (Ctrl+Enter)" : "Commit the staged changes (Ctrl+Enter)"}>
             <Check size={12} />{busy === "commit" ? "Committing…" : all ? `Commit all ${total} file${total === 1 ? "" : "s"}` : `Commit ${stagedCount} staged`}
+          </button>
+        )}
+        {canPull && (
+          <button className="btn" disabled={!!busy} onClick={pull} title={`Get ${status.behind} new commit${status.behind === 1 ? "" : "s"} from the remote branch`}>
+            <ArrowDown size={12} />{busy === "pull" ? "Pulling…" : `Pull ${status.behind}`}
           </button>
         )}
         {canPush && (

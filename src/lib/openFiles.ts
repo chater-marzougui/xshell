@@ -2,7 +2,8 @@ import type { DiffMode } from "./diff";
 
 // Files open in the viewer. A single click shows a file in one reusable preview tab; keeping it
 // (double-click) gives it a tab of its own.
-export interface OpenFile { path: string; preview: boolean; diff?: DiffMode; sketch?: boolean }
+// `repo`: folder of the repository that `path` of a diff belongs to, when it is not the project.
+export interface OpenFile { path: string; preview: boolean; diff?: DiffMode; repo?: string; sketch?: boolean }
 export interface OpenFiles {
   files: OpenFile[];
   active: string | null;
@@ -11,18 +12,18 @@ export interface OpenFiles {
 }
 
 // `active` and closeFile() use this key: a file and its changes can be open side by side.
-export const fileKey = (f: Pick<OpenFile, "path" | "diff">): string => (f.diff ? `${f.diff}:${f.path}` : f.path);
+export const fileKey = (f: Pick<OpenFile, "path" | "diff" | "repo">): string => (f.diff ? [f.diff, f.repo, f.path].filter(Boolean).join(":") : f.path);
 
 export const NO_FILES: OpenFiles = { files: [], active: null };
 
 let jumps = 0;
 
-export function openFile(state: OpenFiles, path: string, { keep = false, line, diff, sketch }: { keep?: boolean; line?: number; diff?: DiffMode; sketch?: boolean } = {}): OpenFiles {
-  const key = fileKey({ path, diff });
+export function openFile(state: OpenFiles, path: string, { keep = false, line, diff, repo, sketch }: { keep?: boolean; line?: number; diff?: DiffMode; repo?: string; sketch?: boolean } = {}): OpenFiles {
+  const key = fileKey({ path, diff, repo });
   const existing = state.files.some(f => fileKey(f) === key);
   const files = existing
     ? state.files.map(f => (fileKey(f) === key && keep ? { ...f, preview: false } : f))
-    : [...state.files.filter(f => keep || !f.preview), { path, preview: !keep, ...(diff && { diff }), ...(sketch && { sketch }) }];
+    : [...state.files.filter(f => keep || !f.preview), { path, preview: !keep, ...(diff && { diff }), ...(repo && { repo }), ...(sketch && { sketch }) }];
   return { files, active: key, target: line === undefined ? undefined : { line, seq: ++jumps } };
 }
 

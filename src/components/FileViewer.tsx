@@ -189,15 +189,15 @@ interface Props {
 
 export function FileViewer({ state, onChange, rootPath, repoRoot, visible, theme, onGitChanged, onAddToPrompt, onAddFiles, onSketchImage, onSketchDrawing, onAsk }: Props) {
   const active = state.files.find(f => fileKey(f) === state.active) ?? state.files[0];
-  const inRepo = (path: string) => `${repoRoot}/${path}`.replace(/\//g, repoRoot.includes("\\") ? "\\" : "/");
+  const inRepo = ({ path, repo = repoRoot }: { path: string; repo?: string }) => `${repo}/${path}`.replace(/\//g, repo.includes("\\") ? "\\" : "/");
   return (
     <>
       <div className="file-tabs" role="tablist">
         {state.files.map(f => (
           <div key={fileKey(f)} role="tab" aria-selected={f === active} title={f.diff ? `Changes in ${f.path}` : f.sketch ? "Sketch" : f.path}
             className={`file-tab ${f === active ? "active" : ""} ${f.preview ? "preview" : ""}`}
-            onClick={() => onChange(s => openFile(s, f.path, { diff: f.diff }))}
-            onDoubleClick={() => onChange(s => openFile(s, f.path, { keep: true, diff: f.diff }))}
+            onClick={() => onChange(s => openFile(s, f.path, { diff: f.diff, repo: f.repo }))}
+            onDoubleClick={() => onChange(s => openFile(s, f.path, { keep: true, diff: f.diff, repo: f.repo }))}
             onAuxClick={e => { if (e.button === 1) onChange(s => closeFile(s, fileKey(f))); }}>
             {f.sketch ? <PencilRuler size={13} /> : f.diff ? <FileDiff size={14} /> : <img src={fileIconUrl(baseName(f.path))} alt="" draggable={false} />}
             <span>{f.sketch ? sketchName(f.path) : baseName(f.path)}</span>
@@ -219,9 +219,9 @@ export function FileViewer({ state, onChange, rootPath, repoRoot, visible, theme
       {active.sketch ? null : active.diff
         ? (
           <div className="file-body" key={fileKey(active)}>
-            <DiffReview cwd={rootPath} path={active.path} mode={active.diff} visible={visible} onChanged={onGitChanged}
-              onOpenFile={line => onChange(s => openFile(s, inRepo(active.path), { keep: true, line }))}
-              onAddToPrompt={lines => onAddToPrompt(inRepo(active.path), lines)} />
+            <DiffReview cwd={active.repo ?? rootPath} path={active.path} mode={active.diff} visible={visible} onChanged={onGitChanged}
+              onOpenFile={line => onChange(s => openFile(s, inRepo(active), { keep: true, line }))}
+              onAddToPrompt={lines => onAddToPrompt(inRepo(active), lines)} />
           </div>
         )
         : <FileBody key={active.path} path={active.path} rootPath={rootPath} target={state.target} visible={visible} onAddToPrompt={lines => onAddToPrompt(active.path, lines)} onSketchImage={onSketchImage} onSketchDrawing={onSketchDrawing} />}

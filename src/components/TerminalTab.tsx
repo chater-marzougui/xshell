@@ -22,6 +22,7 @@ import { keyAction } from "../lib/terminalKeys";
 import { formatPaths } from "../lib/terminalPaths";
 import { DROP_PATHS_EVENT } from "../lib/pathDrag";
 import { tabName } from "../lib/tabNames";
+import { useGitRepos } from "../hooks/useGitRepos";
 import { whileVisible } from "../lib/whileVisible";
 import { trackProgramStatus, type LiveState } from "../lib/programStatus";
 import { blobToBase64 } from "../lib/blob";
@@ -251,7 +252,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
   // 0 = closed; a new number focuses the open search box again.
   const [findSeq, setFindSeq] = useState(0);
   const openFind = useCallback(() => setFindSeq(n => n + 1), []);
-  const [commitMessage, setCommitMessage] = useState("");
+  const [commitMessages, setCommitMessages] = useState<Record<string, string>>({}); // per repository
   // Files shown beside the terminal.
   const [openFiles, setOpenFiles] = useState(NO_FILES);
   // null = share the space evenly with the terminal, until the user drags the splitter.
@@ -310,6 +311,13 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
     return () => window.removeEventListener("keydown", onKey, true);
   }, [isActive, tab.projectPath]);
   const [gitStatus, setGitStatus] = useState<GitStatus | null>(null);
+  const isAgentTab = (tab.shellMode || "claude") === "claude";
+  const { repos, changes: repoChanges, repo, pick: pickRepo } = useGitRepos(tab.projectPath, isActive && isAgentTab, isActive && isAgentTab && (showGitPanel || !gitLazyPolling));
+  // Undefined for the project folder itself.
+  const nestedRepo = repo?.name ? repo.path : undefined;
+  const gitCwd = nestedRepo ?? tab.projectPath;
+  const gitCwdRef = useRef(gitCwd);
+  gitCwdRef.current = gitCwd;
   const [gitCommits, setGitCommits] = useState<GitCommit[]>([]);
   const [gitRefreshing, setGitRefreshing] = useState(false);
   // Top-level git-panel tabs: "changes" (file list + diff) and "history" (commit log).
@@ -743,10 +751,11 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
   // Fetch git status (async, non-blocking). Diffs against the previous snapshot and flags
   // newly-changed files so the UI can blink them for the user.
   const fetchGitStatus = useCallback(async () => {
-    if (!tab.projectPath) return;
+    if (!gitCwd) return;
     setGitRefreshing(true);
     try {
-      const status = await invoke<GitStatus>("get_git_status", { cwd: tab.projectPath });
+      const status = await invoke<GitStatus>("get_git_status", { cwd: gitCwd });
+      if (gitCwdRef.current !== gitCwd) return; // another repository was picked meanwhile
       const currentKeys = new Set((status.files || []).map(fileKey));
       // "Changed since last poll" = keys present now that weren't present before. This
       // captures new files, newly-staged, newly-modified, etc. Pure removals aren't flagged
@@ -771,15 +780,15 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
     } finally {
       setGitRefreshing(false);
     }
-  }, [tab.projectPath]);
+  }, [gitCwd]);
 
   const fetchGitLog = useCallback(async () => {
-    if (!tab.projectPath) return;
+    if (!gitCwd) return;
     try {
-      const commits = await invoke<GitCommit[]>("get_git_log", { cwd: tab.projectPath, limit: 25 });
+      const commits = await invoke<GitCommit[]>("get_git_log", { cwd: gitCwd, limit: 25 });
       setGitCommits(commits);
     } catch (_) { setGitCommits([]); }
-  }, [tab.projectPath]);
+  }, [gitCwd]);
 
   // Surface a git failure as a thin banner; auto-dismisses so it doesn't linger.
   const showCheckoutError = useCallback((msg: string) => {
@@ -788,38 +797,38 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
     checkoutErrorTimerRef.current = window.setTimeout(() => setCheckoutError(null), 7000);
   }, []);
   const handleStageFile = useCallback(async (path: string) => {
-    if (!tab.projectPath) return;
-    try { await invoke("git_stage", { cwd: tab.projectPath, paths: [path] }); } catch (e) { showCheckoutError(String(e)); }
+    if (!gitCwd) return;
+    try { await invoke("git_stage", { cwd: gitCwd, paths: [path] }); } catch (e) { showCheckoutError(String(e)); }
     fetchGitStatus();
-  }, [tab.projectPath, fetchGitStatus]);
+  }, [gitCwd, fetchGitStatus]);
 
   const handleUnstageFile = useCallback(async (path: string) => {
-    if (!tab.projectPath) return;
-    try { await invoke("git_unstage", { cwd: tab.projectPath, paths: [path] }); } catch (e) { showCheckoutError(String(e)); }
+    if (!gitCwd) return;
+    try { await invoke("git_unstage", { cwd: gitCwd, paths: [path] }); } catch (e) { showCheckoutError(String(e)); }
     fetchGitStatus();
-  }, [tab.projectPath, fetchGitStatus]);
+  }, [gitCwd, fetchGitStatus]);
 
   // Bulk stage/unstage — the +/- button on a section header stages (or unstages) every file in it.
   const handleStageAll = useCallback(async (paths: string[]) => {
-    if (!tab.projectPath || paths.length === 0) return;
-    try { await invoke("git_stage", { cwd: tab.projectPath, paths }); } catch (e) { showCheckoutError(String(e)); }
+    if (!gitCwd || paths.length === 0) return;
+    try { await invoke("git_stage", { cwd: gitCwd, paths }); } catch (e) { showCheckoutError(String(e)); }
     fetchGitStatus();
-  }, [tab.projectPath, fetchGitStatus]);
+  }, [gitCwd, fetchGitStatus]);
 
   const handleUnstageAll = useCallback(async (paths: string[]) => {
-    if (!tab.projectPath || paths.length === 0) return;
-    try { await invoke("git_unstage", { cwd: tab.projectPath, paths }); } catch (e) { showCheckoutError(String(e)); }
+    if (!gitCwd || paths.length === 0) return;
+    try { await invoke("git_unstage", { cwd: gitCwd, paths }); } catch (e) { showCheckoutError(String(e)); }
     fetchGitStatus();
-  }, [tab.projectPath, fetchGitStatus]);
+  }, [gitCwd, fetchGitStatus]);
 
   // Discard a file's changes (destructive — the context menu confirms first). Section-scoped:
   // unstaged drops only the working-tree edits (keeps staged), staged reverts to HEAD, untracked
   // deletes. Clears the diff selection if it was that file.
   const handleDiscardFile = useCallback(async (path: string, mode: DiffMode) => {
-    if (!tab.projectPath) return;
-    try { await invoke("git_discard", { cwd: tab.projectPath, path, mode }); } catch (e) { showCheckoutError(String(e)); }
+    if (!gitCwd) return;
+    try { await invoke("git_discard", { cwd: gitCwd, path, mode }); } catch (e) { showCheckoutError(String(e)); }
     fetchGitStatus();
-  }, [tab.projectPath, fetchGitStatus]);
+  }, [gitCwd, fetchGitStatus]);
 
   const dismissCheckoutError = useCallback(() => {
     if (checkoutErrorTimerRef.current) { window.clearTimeout(checkoutErrorTimerRef.current); checkoutErrorTimerRef.current = null; }
@@ -830,7 +839,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
   // git itself may still allow the switch (non-conflicting changes), but the user wanted the
   // typical safety prompt. On failure we surface git's stderr verbatim.
   const handleCheckout = useCallback(async (branch: string) => {
-    if (!tab.projectPath || checkoutInFlight) return;
+    if (!gitCwd || checkoutInFlight) return;
     const dirty = (gitStatus?.files.length || 0) > 0;
     if (dirty) {
       const ok = window.confirm(`You have uncommitted changes. Switch to "${branch}" anyway?\n\nGit will refuse the switch if any of those changes would be overwritten by the target branch.`);
@@ -838,7 +847,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
     }
     setCheckoutInFlight(true);
     try {
-      await invoke("git_checkout", { cwd: tab.projectPath, branch });
+      await invoke("git_checkout", { cwd: gitCwd, branch });
       dismissCheckoutError();
       setBranchDropdown(null);
       // Refresh status immediately so the chip updates without waiting for the 3s tick.
@@ -848,7 +857,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
     } finally {
       setCheckoutInFlight(false);
     }
-  }, [tab.projectPath, checkoutInFlight, gitStatus, fetchGitStatus, showCheckoutError, dismissCheckoutError]);
+  }, [gitCwd, checkoutInFlight, gitStatus, fetchGitStatus, showCheckoutError, dismissCheckoutError]);
 
   // Seed the known-ids set once per tab-session attachment. Any jsonl present now is
   // "pre-existing" and won't be flagged as a fork of us. Runs async; checkBranch gates
@@ -948,6 +957,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
   // before the user opens the panel. Fires regardless of polling mode.
   useEffect(() => {
     if (!tab.projectPath || !isClaudeSession) return;
+    gitPolledOnceRef.current = false;
     fetchGitStatus();
   }, [tab.projectPath, isClaudeSession, tab.sessionId, fetchGitStatus]);
 
@@ -1011,9 +1021,9 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
   }, [showGitPanel, panelTab, gitStatus?.ahead, gitStatus?.branch, fetchGitLog]);
 
   // Click a file in the status list → show its diff in the Diff tab.
-  const selectDiff = useCallback((path: string, mode: DiffMode) => { setOpenFiles(s => openFile(s, path, { diff: mode })); }, []);
+  const selectDiff = useCallback((path: string, mode: DiffMode) => { setOpenFiles(s => openFile(s, path, { diff: mode, repo: nestedRepo })); }, [nestedRepo]);
   const activeFile = openFiles.files.find(f => openFileKey(f) === openFiles.active);
-  const selectedDiff = activeFile?.diff ? { path: activeFile.path, mode: activeFile.diff } : null;
+  const selectedDiff = activeFile?.diff && activeFile.repo === nestedRepo ? { path: activeFile.path, mode: activeFile.diff } : null;
 
   // Clear any pending highlight timer on unmount
   useEffect(() => () => { if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current); }, []);
@@ -1065,6 +1075,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
   const unstagedFiles = (gitStatus?.files || []).filter(f => f.unstaged !== " " && f.staged !== "?");
   const untrackedFiles = (gitStatus?.files || []).filter(f => f.staged === "?");
   const totalChanges = (gitStatus?.files.length) || 0;
+  const allChanges = totalChanges + repos.filter(r => r !== repo).reduce((sum, r) => sum + (repoChanges[r.path] ?? 0), 0);
 
   const gitCounts = [
     gitStatus?.ahead ? `↑${gitStatus.ahead} ahead` : null,
@@ -1160,6 +1171,13 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
           <>
             <div className="terminal-splitter" onPointerDown={onSplitterDown} onMouseEnter={(e) => showTt("Drag to resize", e.currentTarget)} onMouseLeave={hideTt} />
             <div className="terminal-side-panel" style={{ width: gitPanelWidth }}>
+              {repos.length > 1 && (
+                <div className="git-repo-bar">
+                  <select className="settings-select" aria-label="Repository" value={repo?.path ?? ""} onChange={e => { setBranchDropdown(null); pickRepo(e.target.value); }}>
+                    {repos.map(r => <option key={r.path} value={r.path}>{r.name || basename(tab.projectPath!)}{repoChanges[r.path] ? ` (${repoChanges[r.path]})` : ""}</option>)}
+                  </select>
+                </div>
+              )}
               <div className="git-panel-header">
                 <GitBranch size={12} />
                 <button
@@ -1193,7 +1211,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
               </div>
               {panelTab === "changes" ? (
                 <>
-                  {tab.projectPath && <CommitBox cwd={tab.projectPath} agent={tab.agent || "claude"} status={gitStatus} stagedCount={stagedFiles.length} message={commitMessage} onMessage={setCommitMessage} onDone={fetchGitStatus} />}
+                  {gitCwd && <CommitBox key={gitCwd} cwd={gitCwd} agent={tab.agent || "claude"} status={gitStatus} stagedCount={stagedFiles.length} message={commitMessages[gitCwd] ?? ""} onMessage={message => setCommitMessages(prev => ({ ...prev, [gitCwd]: message }))} onDone={fetchGitStatus} />}
                   <div className="git-panel-scroll git-status-scroll">
                     {totalChanges === 0 && <div className="git-panel-empty">Working tree clean</div>}
                     {stagedFiles.length > 0 && <GitSection label="Staged" files={stagedFiles} column="staged" tree={gitChangesTree} highlightedPaths={recentlyChangedPaths} selectedPath={selectedDiff?.path ?? null} selectedColumn={selectedDiff?.mode ?? null} activePath={gitCtx?.postRename ?? null} activeColumn={gitCtx?.column ?? null} onSelect={selectDiff} onStage={handleStageFile} onUnstage={handleUnstageFile} onStageAll={handleStageAll} onUnstageAll={handleUnstageAll} onContext={openGitCtx} showTt={showTtDelayed} hideTt={hideTtNow} />}
@@ -1238,7 +1256,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
                   aria-label="Toggle git panel"
                 >
                   <GitBranch size={15} />
-                  {!gitDisabled && totalChanges > 0 && <span className="terminal-activity-badge">{totalChanges > 99 ? "99+" : totalChanges}</span>}
+                  {!gitDisabled && allChanges > 0 && <span className="terminal-activity-badge">{allChanges > 99 ? "99+" : allChanges}</span>}
                 </button>
               );
             })()}
@@ -1297,9 +1315,9 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
           </div>
         </>
       )}
-      {branchDropdown && tab.projectPath && gitStatus && (
+      {branchDropdown && gitCwd && gitStatus && (
         <BranchDropdown
-          cwd={tab.projectPath}
+          cwd={gitCwd}
           currentBranch={gitStatus.branch}
           dirty={(gitStatus.files?.length || 0) > 0}
           busy={checkoutInFlight}
