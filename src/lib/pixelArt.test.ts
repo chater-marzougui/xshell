@@ -7,7 +7,7 @@ test("frames sit side by side in one image", () => {
   expect([...svg.matchAll(/M(\d+) (\d+)h1v1h-1z/g)].map(m => [m[1], m[2]].map(Number))).toEqual([[0, 0], [1, 1], [2, 1]]);
 });
 test("there are several animations to pick from", () => {
-  expect(Object.keys(SPRITES).length).toBeGreaterThanOrEqual(6);
+  expect(Object.keys(SPRITES)).toEqual(["flame", "pan", "potion", "rocket", "hammer", "cup", "kamehameha", "rasengan"]);
 });
 // The stylesheet plays 4 frames of 9 rows.
 test.each(Object.entries(SPRITES))("%s has 4 different frames of one size, in known colours", (_name, { colors, frames }) => {
