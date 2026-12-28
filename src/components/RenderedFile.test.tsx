@@ -7,10 +7,13 @@ import { invoke } from "@tauri-apps/api/core";
 import mermaid from "mermaid";
 import indexHtml from "../../index.html?raw";
 import type { Rendering } from "../lib/fileViews";
+import { sketchFromMermaid } from "../lib/mermaidQueue";
 import RenderedFile from "./RenderedFile";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("mermaid", () => ({ default: { initialize: vi.fn(), render: vi.fn(), mermaidAPI: { getSiteConfig: () => ({ theme: "before" }) } } }));
+const convert = vi.hoisted(() => vi.fn());
+vi.mock("@excalidraw/mermaid-to-excalidraw", () => ({ parseMermaidToExcalidraw: convert }));
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
 let host: HTMLElement, root: Root;
@@ -20,6 +23,8 @@ const show = (path: string, rendering: Rendering, text: string | null, version =
   act(async () => root.render(<RenderedFile path={path} text={text} version={version} rendering={rendering} root={"C:\\p"} onOpen={onOpen} onShowSource={onShowSource} />));
 const calls = (command: string) => vi.mocked(invoke).mock.calls.filter(c => c[0] === command).map(c => c[1]);
 const click = (selector: string) => act(async () => { host.querySelector<HTMLElement>(selector)!.click(); });
+const later = () => { let done!: (value: any) => void; const promise = new Promise<any>(resolve => { done = resolve; }); return { promise, done }; };
+const SVG = { svg: '<svg viewBox="0 0 10 20"><text>Hi</text></svg>', diagramType: "x" };
 const bytes = (text: string) => new TextEncoder().encode(text).buffer;
 
 beforeEach(() => {
@@ -61,7 +66,7 @@ test("links go to the browser, the viewer or a heading, never away from the app"
   await press(2);
   expect(scrolled).toEqual(["Été"]);
   await press(3);
-  expect(calls("open_url")).toHaveLength(2);
+  expect(calls("open_url")[2]).toEqual({ url: "mailto:a@b.c" });
   expect(onOpen).toHaveBeenCalledTimes(1);
 });
 
@@ -89,6 +94,69 @@ test("drawings in Markdown are pictures, made in strict mode, and a wrong one sh
   await show("C:\\p\\a.md", "markdown", "```mermaid\nwrong\n```", "2");
   expect(host.textContent).toContain("This drawing can't be shown.");
   expect(host.querySelector("code")!.textContent).toBe("wrong\n");
+});
+
+test("the text is there at once, and each picture and drawing when it is ready", async () => {
+  const slow = later(), drawing = later();
+  answers.read_image_base64 = ({ path }) => (path.endsWith("slow.png") ? slow.promise : "data:image/png;base64,FAST");
+  vi.mocked(mermaid.render).mockReturnValue(drawing.promise);
+  await show("C:\\p\\a.md", "markdown", "# Hi\n\n![](slow.png) ![](fast.png)\n\n```mermaid\ngraph at once\n```");
+  const sources = () => [...host.querySelectorAll("img")].map(i => i.getAttribute("src")?.slice(0, 27) ?? null);
+  expect(host.querySelector("h1")).not.toBeNull();
+  expect(sources()).toEqual([null, "data:image/png;base64,FAST"]);
+  await act(async () => drawing.done(SVG));
+  expect(sources()).toEqual([null, "data:image/png;base64,FAST", "data:image/svg+xml;charset="]);
+  await act(async () => slow.done("data:image/png;base64,SLOW"));
+  expect(sources()[0]).toBe("data:image/png;base64,SLOW");
+});
+
+test("a change keeps the pictures while they load again, and the scroll position until the user scrolls", async () => {
+  answers.read_image_base64 = () => "data:image/png;base64,ONE";
+  await show("C:\\p\\a.md", "markdown", "![](a.png)\n\none");
+  const scroller = host.querySelector(".file-rendered")!;
+  const src = () => host.querySelector("img")!.getAttribute("src");
+  for (const scrolls of [false, true]) {
+    const next = later();
+    answers.read_image_base64 = () => next.promise;
+    scroller.scrollTop = 120;
+    await show("C:\\p\\a.md", "markdown", `![](a.png)\n\nchanged ${scrolls}`, String(scrolls));
+    expect(host.textContent).toContain(`changed ${scrolls}`);
+    expect(src()).toBe("data:image/png;base64,ONE");
+    scroller.scrollTop = 40;  // as the browser does when the page gets shorter
+    if (scrolls) scroller.dispatchEvent(new Event("wheel", { bubbles: true }));
+    await act(async () => next.done("data:image/png;base64,ONE"));
+    expect(scroller.scrollTop).toBe(scrolls ? 40 : 120);
+  }
+});
+
+test("a drawing is made once, and not at all when nobody waits for it any more", async () => {
+  const first = later();
+  vi.mocked(mermaid.render).mockReturnValueOnce(first.promise);
+  const drawn = () => vi.mocked(mermaid.render).mock.calls.map(c => c[1].trim());
+  const page = (...texts: string[]) => texts.map(t => `\`\`\`mermaid\n${t}\n\`\`\``).join("\n\n");
+  await show("C:\\p\\a.md", "markdown", page("busy", "outdated", "kept"));
+  await show("C:\\p\\a.md", "markdown", page("kept", "newer", "newer"), "2");
+  await act(async () => first.done(SVG));
+  await vi.waitFor(() => expect(host.querySelectorAll("img")).toHaveLength(3));
+  expect(drawn()).toEqual(["busy", "kept", "newer"]);
+  await show("C:\\p\\a.md", "markdown", "# More\n\n" + page("kept"), "3");
+  expect(host.querySelectorAll("img")).toHaveLength(1);
+  expect(drawn()).toHaveLength(3);
+});
+
+test("a sketch waits for a drawing, and finds the configuration it left", async () => {
+  const drawing = later(), order: string[] = [];
+  vi.mocked(mermaid.render).mockReturnValueOnce(drawing.promise);
+  vi.mocked(mermaid.initialize).mockImplementation(c => { order.push(c.theme === "before" as never ? "restored" : "set"); });
+  convert.mockImplementation(async () => { order.push("sketch"); return { elements: [] }; });
+  await show("C:\\p\\b.mmd", "mermaid", "graph with a sketch");
+  const sketch = sketchFromMermaid("graph TD");
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(order).toEqual(["set"]);
+  await act(async () => { drawing.done(SVG); await sketch; });
+  expect(order).toEqual(["set", "restored", "sketch"]);
+  expect(convert).toHaveBeenCalledWith("graph TD", { themeVariables: { fontSize: "25px" } });
+  vi.mocked(mermaid.initialize).mockReset();
 });
 
 test("a Mermaid file, and the way out of a wrong one", async () => {

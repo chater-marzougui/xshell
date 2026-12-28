@@ -7,6 +7,7 @@ import "@excalidraw/excalidraw/index.css";
 import { ChevronDown, MessageSquarePlus, Plus, Sparkles, Trash2 } from "lucide-react";
 import { askToDraw, isAgentDrawing, parseDrawing, placeDrawing, type Drawing } from "../lib/drawing";
 import { blobToBase64 } from "../lib/blob";
+import { sketchFromMermaid } from "../lib/mermaidQueue";
 import { DROP_PATHS_EVENT } from "../lib/pathDrag";
 import { matches, useShortcuts, withKeys } from "../lib/shortcuts";
 import { exportSize, imageFileName, isImagePath, shapesToSend, sketchName } from "../lib/sketch";
@@ -43,15 +44,11 @@ interface Props {
 const signature = (elements: readonly ExcalidrawElement[], background: string, files: BinaryFiles) =>
   `${getSceneVersion(elements)}:${elements.length}:${background}:${Object.keys(files).length}`;
 
-// Boxes are measured at this size and labels drawn at 4/5 of it: the handwriting font is wider.
-const MERMAID = { themeVariables: { fontSize: "25px" } };
-
 async function drawingScene(drawing: Drawing): Promise<{ elements: readonly ExcalidrawElement[]; files: BinaryFiles }> {
   if ("scene" in drawing) return restore(drawing.scene as Parameters<typeof restore>[0], null, null);
   let skeletons: unknown = "skeletons" in drawing && drawing.skeletons, files: BinaryFiles = {};
   if ("mermaid" in drawing) {
-    const { parseMermaidToExcalidraw } = await import("@excalidraw/mermaid-to-excalidraw");
-    const result = await parseMermaidToExcalidraw(drawing.mermaid, MERMAID);
+    const result = await sketchFromMermaid(drawing.mermaid);
     skeletons = result.elements;
     files = (result.files ?? {}) as BinaryFiles;
   }

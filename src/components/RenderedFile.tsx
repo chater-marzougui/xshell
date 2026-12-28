@@ -7,6 +7,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { parseCsv } from "../lib/csv";
 import { parseDrawing } from "../lib/drawing";
 import { hasSource, resolveAddress, type Rendering } from "../lib/fileViews";
+import { inMermaidTurn } from "../lib/mermaidQueue";
 import { parseNotebook, type Output } from "../lib/notebook";
 import { cleanHtml, cleanSvg, codeHtml, markdownHtml } from "../lib/safeHtml";
 import { stripFrontmatter } from "../markdown";
@@ -27,79 +28,130 @@ const baseName = (p: string) => p.split(/[\\/]/).pop() || p;
 const svgAddress = (svg: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 const readImage = (path: string) => invoke<string>("read_image_base64", { path });
 
-// Mermaid has one configuration for everybody, so drawings are made one at a time.
-let drawings: Promise<unknown> = Promise.resolve();
 let drawn = 0;
 
-function drawMermaid(text: string, theme: Props["theme"]): Promise<string> {
-  const draw = async () => {
-    const { default: mermaid } = await import("mermaid");
-    const before = mermaid.mermaidAPI.getSiteConfig();
-    // Mermaid measures text in the page.
-    const holder = document.body.appendChild(document.createElement("div"));
-    holder.style.cssText = "position: fixed; left: -99999px; top: -99999px;";
-    try {
-      mermaid.initialize({
-        startOnLoad: false, securityLevel: "strict", suppressErrorRendering: true, htmlLabels: false,
-        theme: theme === "light" ? "default" : "dark", fontFamily: "system-ui, sans-serif",
-        // What a drawing can't change by itself: the usual ones, and what would put its CSS or HTML in the page.
-        secure: ["secure", "securityLevel", "startOnLoad", "maxTextSize", "suppressErrorRendering", "maxEdges", "htmlLabels", "themeCSS"],
-      });
-      const svg = cleanSvg((await mermaid.render(`rendered-drawing-${drawn++}`, text, holder)).svg);
-      if (!svg) throw new Error("Nothing was drawn");
-      return svgAddress(svg);
-    } finally {
-      holder.remove();
-      // The sketches use the same Mermaid, and set it up only once.
-      mermaid.initialize(before);
-    }
-  };
-  const result = drawings.then(draw);
-  drawings = result.catch(() => {});
-  return result;
-}
-
-// Changes the content without moving the reader, also when pictures get their height later.
-function keepScroll(scroller: Element | null, change: () => void) {
-  const top = scroller?.scrollTop ?? 0;
-  change();
-  if (!scroller || !top) return;
-  scroller.scrollTop = top;
-  let set = scroller.scrollTop;
-  for (const img of scroller.querySelectorAll("img")) {
-    if (!img.complete) img.addEventListener("load", () => { if (scroller.scrollTop === set) { scroller.scrollTop = top; set = scroller.scrollTop; } }, { once: true });
+async function draw(text: string, light: boolean): Promise<string> {
+  const { default: mermaid } = await import("mermaid");
+  const before = mermaid.mermaidAPI.getSiteConfig();
+  // Mermaid measures text in the page.
+  const holder = document.body.appendChild(document.createElement("div"));
+  holder.style.cssText = "position: fixed; left: -99999px; top: -99999px;";
+  try {
+    mermaid.initialize({
+      startOnLoad: false, securityLevel: "strict", suppressErrorRendering: true, htmlLabels: false,
+      theme: light ? "default" : "dark", fontFamily: "system-ui, sans-serif",
+      // What a drawing can't change by itself: the usual ones, and what would put its CSS or HTML in the page.
+      secure: ["secure", "securityLevel", "startOnLoad", "maxTextSize", "suppressErrorRendering", "maxEdges", "htmlLabels", "themeCSS"],
+    });
+    const svg = cleanSvg((await mermaid.render(`rendered-drawing-${drawn++}`, text, holder)).svg);
+    if (!svg) throw new Error("Nothing was drawn");
+    return svgAddress(svg);
+  } finally {
+    holder.remove();
+    mermaid.initialize(before);
   }
 }
 
-// `html` must be clean. Its pictures and drawings are filled in before it replaces what is shown.
+// The last drawings, by theme and text: a document is rendered again at every change.
+interface Drawing { result: Promise<string>; src?: string; waiting: number }
+const drawings = new Map<string, Drawing>();
+const MAX_DRAWINGS = 50;
+
+// Skipped when everybody who asked has gone before its turn.
+function drawMermaid(text: string, theme: Props["theme"], signal: AbortSignal): Drawing {
+  const light = theme === "light", key = `${light} ${text}`;
+  let drawing = drawings.get(key);
+  if (!drawing) {
+    const made: Drawing = drawing = { waiting: 0, result: inMermaidTurn(async () => {
+      if (made.waiting > 0) return (made.src = await draw(text, light));
+      if (drawings.get(key) === made) drawings.delete(key);
+      throw new Error("Not needed any more");
+    }) };
+    made.result.catch(() => {});
+  }
+  // Last in the map is used last.
+  drawings.delete(key);
+  drawings.set(key, drawing);
+  if (drawings.size > MAX_DRAWINGS) drawings.delete(drawings.keys().next().value!);
+  const wanted = drawing;
+  wanted.waiting++;
+  signal.addEventListener("abort", () => { wanted.waiting--; }, { once: true });
+  return wanted;
+}
+
+// Holds the reader's place while content gets its height, until the user moves.
+interface Hold { keep: () => void; until: (ready: Promise<unknown>) => void }
+const holds = new WeakMap<Element, Hold>();
+const MOVES = ["wheel", "pointerdown", "touchstart", "keydown"];
+
+function holdScroll(scroller: Element | null): Hold | undefined {
+  if (!scroller) return;
+  const held = holds.get(scroller);
+  if (held || !scroller.scrollTop) return held;
+  const top = scroller.scrollTop, area = scroller.closest(".file-body") ?? scroller;
+  let left = 0;
+  const end = () => { holds.delete(scroller); for (const type of MOVES) area.removeEventListener(type, end, true); };
+  const keep = () => { if (holds.get(scroller) === hold) scroller.scrollTop = top; };
+  const until = (ready: Promise<unknown>) => { left++; ready.catch(() => {}).then(() => { keep(); if (--left === 0) end(); }); };
+  const hold: Hold = { keep, until };
+  holds.set(scroller, hold);
+  for (const type of MOVES) area.addEventListener(type, end, { capture: true, passive: true });
+  until(Promise.resolve());
+  return hold;
+}
+
+const settled = (img: HTMLImageElement) => new Promise<void>(resolve => {
+  if (img.complete) { resolve(); return; }
+  for (const type of ["load", "error"]) img.addEventListener(type, () => resolve(), { once: true });
+});
+
+// `html` must be clean. It is shown at once; its pictures and drawings follow, each when it is ready.
 function Html({ html, path, root, theme }: { html: string } & Place) {
   const ref = useRef<HTMLDivElement>(null);
+  const pictures = useRef(new Map<string, string>());
   useEffect(() => {
-    let alive = true;
+    const ended = new AbortController();
+    const el = ref.current!;
     // Nothing in a template loads.
     const { content } = Object.assign(document.createElement("template"), { innerHTML: html });
-    const work: Promise<unknown>[] = [];
+    const hold = holdScroll(el.closest(".file-rendered"));
+    // `ready` changes the document; what it returns is a picture that still has to get its height.
+    const fill = <T,>(work: Promise<T>, ready: (value: T) => HTMLImageElement, failed: () => void) => {
+      const filled = work.then(value => {
+        if (ended.signal.aborted) return;
+        const img = ready(value);
+        hold?.keep();
+        return settled(img);
+      }, () => { if (!ended.signal.aborted) failed(); });
+      hold?.until(filled);
+    };
+
+    const reading = new Map<string, Promise<string>>();
     for (const img of content.querySelectorAll("img")) {
       const file = resolveAddress(img.getAttribute("src") ?? "", path, root);
       if (!file) continue;
-      img.removeAttribute("src");
-      work.push(readImage(file).then(src => { img.src = src; }, () => {}));
+      // Until it is read again, the picture that was there.
+      const last = pictures.current.get(file);
+      if (last) img.src = last; else img.removeAttribute("src");
+      if (!reading.has(file)) reading.set(file, readImage(file));
+      fill(reading.get(file)!, src => {
+        pictures.current.set(file, src);
+        if (img.getAttribute("src") !== src) img.src = src;
+        return img;
+      }, () => { pictures.current.delete(file); img.removeAttribute("src"); });
     }
     for (const code of content.querySelectorAll("pre > code.language-mermaid")) {
       const block = code.parentElement!;
-      work.push(drawMermaid(code.textContent!, theme).then(src => {
-        block.replaceWith(Object.assign(document.createElement("img"), { src, alt: "Drawing" }));
-      }, () => {
-        block.before(Object.assign(document.createElement("p"), { className: "rendered-problem", textContent: "This drawing can't be shown." }));
-      }));
+      const place = (src: string) => { const img = Object.assign(document.createElement("img"), { src, alt: "Drawing" }); block.replaceWith(img); return img; };
+      const drawing = drawMermaid(code.textContent!, theme, ended.signal);
+      if (drawing.src) place(drawing.src);
+      else fill(drawing.result, place, () => block.before(Object.assign(document.createElement("p"), { className: "rendered-problem", textContent: "This drawing can't be shown." })));
     }
-    const show = (nodes: Node) => { const el = ref.current!; keepScroll(el.closest(".file-rendered"), () => el.replaceChildren(nodes)); };
-    if (work.length === 0) show(content);
-    else {
-      if (!ref.current!.hasChildNodes()) show(content.cloneNode(true));
-      Promise.all(work).then(() => { if (alive) show(content); });
-    }
-    return () => { alive = false; };
+    const images = [...content.querySelectorAll("img")];
+    el.replaceChildren(content);
+    hold?.keep();
+    if (hold) for (const img of images) if (img.hasAttribute("src")) hold.until(settled(img));
+    return () => ended.abort();
   }, [html, path, root, theme]);
   return <div ref={ref} />;
 }
@@ -161,17 +213,17 @@ function CsvView({ text, path }: { text: string; path: string }) {
 }
 
 // Shows what `load` gives, and keeps it while the next version loads.
-function useLoaded(load: () => Promise<string>, deps: unknown[]) {
+function useLoaded(load: (signal: AbortSignal) => Promise<string>, deps: unknown[]) {
   const [state, setState] = useState<{ src: string | null; failed: boolean }>({ src: null, failed: false });
   useEffect(() => {
-    let alive = true;
-    load().then(src => { if (alive) setState({ src, failed: false }); }, () => { if (alive) setState({ src: null, failed: true }); });
-    return () => { alive = false; };
+    const ended = new AbortController(), { signal } = ended;
+    load(signal).then(src => { if (!signal.aborted) setState({ src, failed: false }); }, () => { if (!signal.aborted) setState({ src: null, failed: true }); });
+    return () => ended.abort();
   }, deps);
   return { ...state, fail: () => setState({ src: null, failed: true }) };
 }
 
-function Picture({ load, deps, alt, what, problem }: { load: () => Promise<string>; deps: unknown[]; alt: string; what: string; problem: (what: string) => ReactNode }) {
+function Picture({ load, deps, alt, what, problem }: { load: (signal: AbortSignal) => Promise<string>; deps: unknown[]; alt: string; what: string; problem: (what: string) => ReactNode }) {
   const { src, failed, fail } = useLoaded(load, deps);
   if (failed) return problem(what);
   return <div className="file-image">{src && <img src={src} alt={alt} onError={fail} />}</div>;
@@ -221,7 +273,7 @@ export default function RenderedFile({ path, text, version, rendering, root, the
     case "pdf": return <Pdf path={path} version={version} problem={problem} />;
     case "image": return <Picture load={() => readImage(path)} deps={[path, version]} alt={baseName(path)} what="image" problem={problem} />;
     case "svg": return <Picture load={async () => svgAddress(source)} deps={[source]} alt={baseName(path)} what="image" problem={problem} />;
-    case "mermaid": return <Picture load={async () => { const drawing = parseDrawing("mmd", source); return drawMermaid("mermaid" in drawing ? drawing.mermaid : "", theme); }} deps={[source, theme]} alt={baseName(path)} what="drawing" problem={problem} />;
+    case "mermaid": return <Picture load={async signal => { const drawing = parseDrawing("mmd", source); return drawMermaid("mermaid" in drawing ? drawing.mermaid : "", theme, signal).result; }} deps={[source, theme]} alt={baseName(path)} what="drawing" problem={problem} />;
     case "csv": return <div className="file-rendered selectable"><CsvView text={source} path={path} /></div>;
   }
 
@@ -231,7 +283,7 @@ export default function RenderedFile({ path, text, version, rendering, root, the
     if (!link || (e.type === "auxclick" && e.button !== 1)) return;
     e.preventDefault();
     const href = link.getAttribute("href") ?? "";
-    if (/^https?:/i.test(href)) { invoke("open_url", { url: href }).catch(() => {}); return; }
+    if (/^(https?|mailto):/i.test(href)) { invoke("open_url", { url: href }).catch(() => {}); return; }
     if (href.startsWith("#")) {
       let name = href.slice(1);
       try { name = decodeURIComponent(name); } catch { /* a bare % */ }

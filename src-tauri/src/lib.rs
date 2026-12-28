@@ -835,7 +835,7 @@ fn read_text_file(path: String) -> Result<String, String> {
 
 #[tauri::command(async)]
 fn read_image_base64(path: String) -> Result<String, String> {
-    let data = fs::read(&path).map_err(|e| format!("Failed to read image: {}", e))?;
+    let data = preview::read_limited(std::path::Path::new(&path)).map_err(|e| format!("Failed to read image: {}", e))?;
     let ext = std::path::Path::new(&path).extension().and_then(|e| e.to_str()).unwrap_or("png").to_lowercase();
     let mime = match ext.as_str() { "jpg" | "jpeg" => "image/jpeg", "gif" => "image/gif", "svg" => "image/svg+xml", "webp" => "image/webp", "ico" => "image/x-icon", _ => "image/png" };
     use std::fmt::Write as FmtWrite;
@@ -1525,14 +1525,21 @@ async fn list_dir(path: String) -> Result<Vec<DirItem>, String> {
     Ok(items)
 }
 
+// Only http(s) and mailto — open_url is invoked from the frontend, and refusing other schemes
+// prevents an attacker-controlled URL from launching an arbitrary local handler.
+fn link_address(url: &str) -> Result<String, String> {
+    use percent_encoding::{utf8_percent_encode, AsciiSet, CONTROLS};
+    const UNSAFE: &AsciiSet = &CONTROLS.add(b' ').add(b'"').add(b'\\').add(b'<').add(b'>').add(b'`');
+    let starts = |scheme: &str| url.get(..scheme.len()).map_or(false, |s| s.eq_ignore_ascii_case(scheme));
+    if starts("http://") || starts("https://") { return Ok(url.to_string()); }
+    // Windows puts the address in the command line of the mail program, where a quote would end it.
+    if starts("mailto:") { return Ok(utf8_percent_encode(url, UNSAFE).to_string()); }
+    Err("only http(s) and mailto links are allowed".into())
+}
+
 #[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
-    // Only http(s) — open_url is invoked from the frontend, and refusing other schemes
-    // prevents an attacker-controlled URL from launching an arbitrary local handler.
-    if !url.starts_with("http://") && !url.starts_with("https://") {
-        return Err("only http(s) urls are allowed".into());
-    }
-    let mut cmd = browser_command(&url);
+    let mut cmd = browser_command(&link_address(&url)?);
     cmd.spawn().map_err(|e| format!("Failed to open url: {}", e))?;
     Ok(())
 }
@@ -3567,6 +3574,16 @@ mod tests {
         let program = cmd.get_program().to_string_lossy().to_lowercase();
         assert!(!["cmd", "cmd.exe", "powershell", "sh"].contains(&program.as_str()), "{program}");
         assert_eq!(cmd.get_args().last().unwrap(), url);
+    }
+
+    #[test]
+    fn only_web_and_mail_links_are_opened() {
+        assert_eq!(link_address("https://a.b/?x=1&y=2").unwrap(), "https://a.b/?x=1&y=2");
+        assert_eq!(link_address("HTTP://a.b").unwrap(), "HTTP://a.b");
+        assert_eq!(link_address("mailto:a@b.c?subject=Hi%20you&body=x").unwrap(), "mailto:a@b.c?subject=Hi%20you&body=x");
+        // Windows puts the address in the command line of the mail program.
+        assert_eq!(link_address("mailto:a@b.c\" --run C:\\x\n").unwrap(), "mailto:a@b.c%22%20--run%20C:%5Cx%0A");
+        for url in ["file:///C:/a.exe", "javascript:x", "mailto", "ms-settings:display", "tel:1", "C:\\a.exe", " mailto:a@b.c", ""] { assert!(link_address(url).is_err(), "{url}"); }
     }
 
     #[test]

@@ -124,10 +124,17 @@ pub fn allow_preview(path: String, root: Option<String>) -> Result<String, Strin
     Ok(format!("{ORIGIN}{}", FOLDERS.allow(&path, root.as_deref())?))
 }
 
+// For files a document names: that may be anything on the disk, of any size.
+pub fn read_limited(path: &Path) -> Result<Vec<u8>, String> {
+    let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
+    if !meta.is_file() { return Err("Not a file".into()); }
+    if meta.len() > crate::search::MAX_IMAGE_BYTES { return Err("This file is too large".into()); }
+    std::fs::read(path).map_err(|e| e.to_string())
+}
+
 #[tauri::command(async)]
 pub fn read_file_bytes(path: String) -> Result<tauri::ipc::Response, String> {
-    if std::fs::metadata(&path).map_err(|e| e.to_string())?.len() > crate::search::MAX_IMAGE_BYTES { return Err("This file is too large".into()); }
-    std::fs::read(&path).map(tauri::ipc::Response::new).map_err(|e| e.to_string())
+    read_limited(Path::new(&path)).map(tauri::ipc::Response::new)
 }
 
 // The file as an address, which has no spaces or quotes. A link must lead to such a file as well.
@@ -268,6 +275,24 @@ mod tests {
             // The sandbox gives the page no origin, and fonts are only loaded across origins with this.
             assert_eq!(answer.headers()["access-control-allow-origin"], "*");
         }
+    }
+
+    #[test]
+    fn only_a_file_of_reasonable_size_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.png");
+        fs::write(&path, "x").unwrap();
+        assert_eq!(read_limited(&path).unwrap(), b"x");
+        let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+        file.set_len(crate::search::MAX_IMAGE_BYTES).unwrap();
+        assert!(read_limited(&path).is_ok());
+        file.set_len(crate::search::MAX_IMAGE_BYTES + 1).unwrap();
+        for bad in [path.as_path(), dir.path(), &dir.path().join("gone.png")] {
+            assert!(read_limited(bad).is_err(), "{bad:?}");
+            assert!(crate::read_image_base64(text(bad)).is_err(), "{bad:?}");
+            assert!(read_file_bytes(text(bad)).is_err(), "{bad:?}");
+        }
+        assert_eq!(read_limited(dir.path()).unwrap_err(), "Not a file");
     }
 
     #[test]
