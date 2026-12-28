@@ -18,6 +18,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getDefaultShellId, getShellById } from "./shells";
 import { Sidebar } from "./components/Sidebar";
 import { TabBar } from "./components/TabBar";
+import { TabSwitcher } from "./components/TabSwitcher";
 import { HomeView } from "./components/HomeView";
 import { TerminalTab } from "./components/TerminalTab";
 import { SettingsView, type ThemeMode } from "./components/SettingsView";
@@ -1328,6 +1329,7 @@ export default function App() {
         {visibleNews(remote.news, remote.declined, tabs.filter(t => tabStatus[t.id] === "working" && t.projectPath).map(t => t.projectPath!))
           .map(n => <RemoteNotice key={n.repo + n.commit} news={n} onLater={() => remote.decline(n)} />)}
       </div>
+      <TabSwitcher entries={entries} tabs={tabs} activeTabId={activeTabId} tabStatus={tabStatus} projectIcons={projectIcons} onSelect={handleSelectTab} />
       {updateDialogOpen && <UpdateDialog info={updateInfo} onDismiss={dismissUpdateDialog} />}
     </div>
   );

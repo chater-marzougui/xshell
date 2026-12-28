@@ -28,7 +28,7 @@ test("AZERTY: Alt and a digit key is the tab shortcut, whatever it types", () =>
 
 test("every default matches its own keys", () => {
   expect(Object.fromEntries(SHORTCUTS.map(s => [s.id, shortcutLabel(s.id)]))).toEqual({
-    quickActions: "Ctrl+K", findFiles: "Ctrl+Shift+P", findFilesOutside: "Ctrl+P", searchText: "Ctrl+Shift+F",
+    quickActions: "Ctrl+K", recentTab: "Ctrl+Tab", findFiles: "Ctrl+Shift+P", findFilesOutside: "Ctrl+P", searchText: "Ctrl+Shift+F",
     sketch: "Ctrl+Shift+D", findInTerminal: "F3", addToPrompt: "Ctrl+L", findInFile: "Ctrl+F",
   });
   expect(matches("quickActions", ctrl("k"))).toBe(true);
@@ -103,4 +103,11 @@ test("on a Mac the tab keys and copy and paste are on Cmd", () => {
   expect(refusal("quickActions", "Cmd+3")).toBe("This one is reserved");
   expect(refusal("quickActions", "Cmd+C")).toBe("This one is reserved");
   expect(refusal("quickActions", "Alt+3")).toBeNull();
+});
+
+test("Ctrl+Tab goes to the tab used before, with Ctrl on a Mac too", () => {
+  const tabKey = { key: "Tab", code: "Tab", ctrlKey: true, shiftKey: false, altKey: false, metaKey: false };
+  expect(matches("recentTab", tabKey, false)).toBe(true);
+  expect(matches("recentTab", tabKey, true)).toBe(true);
+  expect(SHORTCUTS.find(s => s.id === "recentTab")).toMatchObject({ group: "Everywhere", label: "Go to the tab used before" });
 });

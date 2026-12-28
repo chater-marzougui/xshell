@@ -60,7 +60,7 @@ function RenameInput({ name, onDone }: { name: string; onDone: (name: string | n
   );
 }
 
-function StatusDot({ status }: { status?: TabStatus }) {
+export function StatusDot({ status }: { status?: TabStatus }) {
   return status ? <span className={`tab-status tab-status-${status}`} role="status" aria-label={STATUS_LABEL[status]} title={STATUS_LABEL[status]}>{status === "working" && <WorkingSprite />}</span> : null;
 }
 
@@ -73,7 +73,7 @@ function tabInitials(name: string): string {
 // A small version of the sidebar's project icon, sized for a tab. Shows the project image when set,
 // otherwise an emoji / initials over the project's custom color. `linked` adds the ring that the old
 // status dot used to convey (this tab's project is the one currently hovered/selected/linked).
-function TabProjectIcon({ iconValue, color, name, linked }: { iconValue?: string; color?: string; name: string; linked: boolean }) {
+export function TabProjectIcon({ iconValue, color, name, linked }: { iconValue?: string; color?: string; name: string; linked: boolean }) {
   const imgSrc = useProjectImage(iconValue);
   const cls = `tab-project-icon ${linked ? "tab-project-icon-linked" : ""}`;
   if (imgSrc) return <div className={cls}><img src={imgSrc} className="tab-project-img" alt="" /></div>;

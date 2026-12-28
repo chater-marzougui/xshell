@@ -1,11 +1,12 @@
 import { useSyncExternalStore } from "react";
 import { tabSlot } from "./tabNames";
 
-export type ShortcutId = "quickActions" | "findFiles" | "findFilesOutside" | "searchText" | "sketch" | "findInTerminal" | "addToPrompt" | "findInFile";
+export type ShortcutId = "quickActions" | "recentTab" | "findFiles" | "findFilesOutside" | "searchText" | "sketch" | "findInTerminal" | "addToPrompt" | "findInFile";
 export interface ShortcutInfo { id: ShortcutId; label: string; group: "Everywhere" | "Files" | "Terminal"; keys: string }  // keys = default
 
 export const SHORTCUTS: ShortcutInfo[] = [
   { id: "quickActions", label: "Quick actions", group: "Everywhere", keys: "Ctrl+K" },
+  { id: "recentTab", label: "Go to the tab used before", group: "Everywhere", keys: "Ctrl+Tab" },
   { id: "findFiles", label: "Find files", group: "Everywhere", keys: "Ctrl+Shift+P" },
   { id: "findFilesOutside", label: "Find files, outside the terminal", group: "Everywhere", keys: "Ctrl+P" },
   { id: "searchText", label: "Search text", group: "Everywhere", keys: "Ctrl+Shift+F" },

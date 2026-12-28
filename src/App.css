@@ -1937,3 +1937,7 @@ input, textarea, [contenteditable="true"], .xterm, .xterm *, .selectable { user-
 .shortcut-keys.recording { border-color: var(--accent-terracotta); color: var(--text-primary); }
 .shortcut-why { margin-top: 4px; font-size: 11px; color: var(--accent-coral); text-align: right; }
 .shortcut-note { margin: 0 0 10px; font-size: 11px; color: var(--text-tertiary); }
+
+/* Ctrl+Tab list */
+.tsw-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); display: flex; align-items: center; justify-content: center; z-index: 3100; animation: fadeIn 0.12s ease; }
+.tsw-icon { width: 18px; display: flex; justify-content: center; flex-shrink: 0; color: var(--text-muted); }
