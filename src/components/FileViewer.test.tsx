@@ -5,7 +5,7 @@ import { expect, test, vi } from "vitest";
 import { setShortcuts } from "../lib/shortcuts";
 import { FileViewer } from "./FileViewer";
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => ({ kind: "text", text: "one", version: "1" })) }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async (command: string) => command === "list_editors" ? [] : { kind: "text", text: "one", version: "1" }) }));
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
 test("an open file follows changed shortcuts, in its tooltips and its keys", async () => {

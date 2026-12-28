@@ -922,6 +922,8 @@ input, textarea, [contenteditable="true"], .xterm, .xterm *, .selectable { user-
 .file-ctx-item.file-ctx-danger:hover { background: color-mix(in oklab, #b53333 18%, transparent); color: #e5816a; }
 .file-ctx-item.file-ctx-danger svg, .file-ctx-item.file-ctx-danger:hover svg { color: #d97757; }
 .file-ctx-confirm { padding: 7px 10px; max-width: 220px; font-size: 11px; line-height: 1.4; color: var(--text-secondary); white-space: normal; }
+.editor-error.editor-error { color: #d97757; overflow-wrap: anywhere; }
+.file-bar-error { min-width: 0; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
 
 /* Change-blink: fires when a file first appears in status or its state changes.
    The keyframes reach peak tint quickly, then fade out so later rows settle calmly. */

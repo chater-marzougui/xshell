@@ -9,6 +9,8 @@ import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { GitBranch, ArrowUp, ArrowDown, RefreshCw, ChevronRight, ChevronDown, Plus, Minus, History, GitFork, Pencil, X as XIcon, Check, Search, AlertTriangle, Cloud, FolderTree, FileDiff, PencilRuler, RotateCcw } from "lucide-react";
 import { FileExplorerPanel, type ExplorerMode, type OpenPath } from "./FileExplorerPanel";
 import { FileViewer } from "./FileViewer";
+import { EditorMenuItems } from "./OpenInEditor";
+import { isDeleted, joinRepo, useEditors } from "../lib/editors";
 import { CommitBox } from "./CommitBox";
 import { TerminalFind } from "./TerminalFind";
 import { QuickOpen } from "./QuickOpen";
@@ -385,6 +387,8 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [gitCtx]);
+
+  const editors = useEditors();
 
   // Zoom state kept in a ref so the key handler sees the latest value without re-binding.
   const fontSizeRef = useRef<number>(defaultFontSize);
@@ -1310,7 +1314,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
       {gitCtx && (
         <>
           <div className="file-ctx-backdrop" onClick={() => setGitCtx(null)} onContextMenu={(e) => { e.preventDefault(); setGitCtx(null); }} />
-          <div className="file-ctx-menu" style={{ left: Math.min(gitCtx.x, window.innerWidth - 230), top: Math.min(gitCtx.y, window.innerHeight - 150) }}>
+          <div className="file-ctx-menu" style={{ left: Math.min(gitCtx.x, window.innerWidth - 230), top: Math.min(gitCtx.y, window.innerHeight - 150 - editors.length * 30) }}>
             {gitCtx.confirmDiscard ? (
               <>
                 <div className="file-ctx-confirm">Discard changes to <b>{basename(gitCtx.postRename)}</b>? This can’t be undone.</div>
@@ -1320,6 +1324,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
             ) : (
               <>
                 <button className="file-ctx-item" onClick={() => { selectDiff(gitCtx.postRename, gitCtx.column); setGitCtx(null); }}><FileDiff size={13} /><span>Show diff</span></button>
+                {gitStatus?.files.some(f => f.path === gitCtx.postRename && !isDeleted(f)) && <EditorMenuItems key={gitCtx.postRename} path={joinRepo(nestedRepo ?? repoRoot, gitCtx.postRename)} onDone={() => setGitCtx(null)} />}
                 {gitCtx.column === "staged"
                   ? <button className="file-ctx-item" onClick={() => { handleUnstageFile(gitCtx.postRename); setGitCtx(null); }}><Minus size={13} /><span>Unstage</span></button>
                   : <button className="file-ctx-item" onClick={() => { handleStageFile(gitCtx.postRename); setGitCtx(null); }}><Plus size={13} /><span>Stage</span></button>}

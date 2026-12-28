@@ -2,6 +2,8 @@ import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState } from "reac
 import { invoke } from "@tauri-apps/api/core";
 import { ArrowDown, ArrowUp, BookOpen, Code, FileDiff, FolderOpen, MessageSquarePlus, PencilRuler, Search, X } from "lucide-react";
 import { DiffReview } from "./DiffReview";
+import { EditorButton } from "./OpenInEditor";
+import { firstVisibleLine, joinRepo } from "../lib/editors";
 import { fileIconUrl } from "../lib/fileIcons";
 import { findInText, type TextMatch } from "../lib/findInText";
 import { codeChunks, highlightLines, langForPath } from "../lib/highlight";
@@ -190,7 +192,7 @@ interface Props {
 
 export function FileViewer({ state, onChange, rootPath, repoRoot, visible, theme, onGitChanged, onAddToPrompt, onAddFiles, onSketchImage, onSketchDrawing, onAsk }: Props) {
   const active = state.files.find(f => fileKey(f) === state.active) ?? state.files[0];
-  const inRepo = ({ path, repo = repoRoot }: { path: string; repo?: string }) => `${repo}/${path}`.replace(/\//g, repo.includes("\\") ? "\\" : "/");
+  const inRepo = ({ path, repo = repoRoot }: { path: string; repo?: string }) => joinRepo(repo, path);
   return (
     <>
       <div className="file-tabs" role="tablist">
@@ -266,6 +268,7 @@ function FileBody({ path, rootPath, target, visible, onAddToPrompt, onSketchImag
           <button onClick={() => { setFindOpen(false); setRendered(r => !r); }} title={rendered ? "Show source" : "Show formatted"}>{rendered ? <Code size={13} /> : <BookOpen size={13} />}</button>
         )}
         {canFind && <button onClick={openFind} title={withKeys("Find in file", "findInFile")}><Search size={13} /></button>}
+        <EditorButton path={path} line={() => selection?.start ?? firstVisibleLine(rootRef.current)} />
         <button onClick={() => invoke("reveal_in_explorer", { path }).catch(() => {})} title="Reveal in folder"><FolderOpen size={13} /></button>
       </div>
       {error && <div className="file-notice file-notice-error">{view ? "This file can no longer be read. Showing the last version." : `This file can't be opened: ${error}`}</div>}

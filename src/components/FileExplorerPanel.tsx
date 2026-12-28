@@ -6,6 +6,8 @@ import { AgentIcon, type AgentId } from "../agents";
 import { fileIconUrl, folderIconUrl } from "../lib/fileIcons";
 import { startPathDrag } from "../lib/pathDrag";
 import { TextSearch } from "./TextSearch";
+import { EditorMenuItems } from "./OpenInEditor";
+import { useEditors } from "../lib/editors";
 import type { NameHit } from "./QuickOpen";
 
 // Agent config folders get their brand icon instead of a generic folder — a little flourish
@@ -226,6 +228,7 @@ export function FileExplorerPanel({ rootPath, terminalId, mode, onModeChange, te
     return () => window.removeEventListener("keydown", onKey);
   }, [ctx, searchOpen]);
 
+  const editors = useEditors();
   const reveal = useCallback((path: string) => { invoke("reveal_in_explorer", { path }).catch(() => {}); }, []);
   const openContext = useCallback((x: number, y: number, item: DirItem) => setCtx({ x, y, item }), []);
 
@@ -295,9 +298,10 @@ export function FileExplorerPanel({ rootPath, terminalId, mode, onModeChange, te
       {ctx && (
         <>
           <div className="file-ctx-backdrop" onClick={() => setCtx(null)} onContextMenu={(e) => { e.preventDefault(); setCtx(null); }} />
-          <div className="file-ctx-menu" style={{ left: Math.min(ctx.x, window.innerWidth - 220), top: Math.min(ctx.y, window.innerHeight - 80) }}>
+          <div className="file-ctx-menu" style={{ left: Math.min(ctx.x, window.innerWidth - 220), top: Math.min(ctx.y, window.innerHeight - 80 - editors.length * 30) }}>
             <button className="file-ctx-item" onClick={() => { reveal(ctx.item.path); setCtx(null); }}><FolderOpen size={13} /><span>Reveal in folder</span></button>
             <button className="file-ctx-item" onClick={() => { onInsertPath(ctx.item.path); setCtx(null); }}><TerminalIcon size={13} /><span>Write path to terminal</span></button>
+            <EditorMenuItems key={ctx.item.path} path={ctx.item.path} onDone={() => setCtx(null)} />
           </div>
         </>
       )}
