@@ -1,5 +1,8 @@
 import type { LeftoverMode } from "../lib/leftovers";
 import type { CustomShortcuts } from "../lib/shortcuts";
+import { ThemeSettings } from "./appearance/ThemeSettings";
+import { FontSettings } from "./appearance/FontSettings";
+import { AnimationSettings } from "./appearance/AnimationSettings";
 import { ShortcutSettings } from "./ShortcutSettings";
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -149,7 +152,7 @@ function ChangelogRow({ entry, currentVersion }: { entry: ReleaseEntry; currentV
   );
 }
 
-function Toggle({ checked, onChange, disabled, label }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; label?: string }) {
+export function Toggle({ checked, onChange, disabled, label }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; label?: string }) {
   return (
     <label className={`settings-toggle ${disabled ? "settings-toggle-disabled" : ""}`}>
       <input type="checkbox" aria-label={label} checked={checked && !disabled} onChange={(e) => onChange(e.target.checked)} disabled={disabled} />
@@ -158,7 +161,7 @@ function Toggle({ checked, onChange, disabled, label }: { checked: boolean; onCh
   );
 }
 
-function SettingRow({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
+export function SettingRow({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
   return (
     <div className="settings-row">
       <div className="settings-row-text">
@@ -172,7 +175,7 @@ function SettingRow({ title, description, children }: { title: string; descripti
 
 // Section heading inside a category page — groups related settings under a short label so
 // users don't have to scan a flat list of toggles to figure out which one they want.
-function Section({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
+export function Section({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
   return (
     <div className="settings-section">
       <div className="settings-section-head">
@@ -254,6 +257,10 @@ export function SettingsView({ theme, onSetTheme, defaultAgent, onSetDefaultAgen
                   </select>
                 </SettingRow>
               </Section>
+
+              <ThemeSettings />
+              <FontSettings />
+              <AnimationSettings />
 
               <Section title="Side panels" description="What's visible on either side of the project / session view.">
                 <SettingRow title="Context tree" description="Show the context panel on the right side of a project's detail view — skills, plugins, MCPs, instructions, and memories from the agents used in that project.">

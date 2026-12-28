@@ -30,6 +30,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getDefaultShellId, getShellById } from "./shells";
 import { Sidebar } from "./components/Sidebar";
 import { TabBar } from "./components/TabBar";
+import { loadAppearance } from "./lib/appearance";
 import { TabSwitcher } from "./components/TabSwitcher";
 import { HomeView } from "./components/HomeView";
 import { TerminalTab } from "./components/TerminalTab";
@@ -236,6 +237,7 @@ export default function App() {
   useEffect(() => {
     (async () => {
       try {
+        await loadAppearance();
         const store = await load("settings.json", { defaults: {}, autoSave: true });
         const [paths, icons, savedTabs, savedGroups, gitLazy, bgColor, aot, shell, ctxEnabled, defFont, gitTree, fileExpOnStart, storedLayout, rlSidebar, rowMetrics, storedTheme, fsRender, termHeaderStats, projectStatsChart, statsView, syncOut, eagerInit, webgl, fontWeight, defAgent, rowMetricsCodex, rlSidebarCodex, rowMetricsOpencode, notify, leftover, remoteCheck, shortcuts, awake, askClose, badge] = await Promise.all([
           store.get<string[]>("project_paths"),
