@@ -1404,7 +1404,8 @@ export default function App() {
       </div>
       <TabSwitcher entries={entries} tabs={tabs} activeTabId={activeTabId} tabStatus={tabStatus} projectIcons={projectIcons} onSelect={handleSelectTab} />
       {discardQuestion}
-      {closing.question && <ConfirmDialog {...closing.question} confirm="Close anyway" cancel="Keep open" danger onConfirm={closing.confirm} onCancel={closing.cancel} />}
+      {/* Like the other questions, so the newest is on top: it has the keys. */}
+      {closing.question && createPortal(<ConfirmDialog {...closing.question} confirm="Close anyway" cancel="Keep open" danger onConfirm={closing.confirm} onCancel={closing.cancel} />, document.body)}
       {updateDialogOpen && <UpdateDialog info={updateInfo} onDismiss={dismissUpdateDialog} />}
     </div>
   );

@@ -116,6 +116,18 @@ test("a tab that goes to another place on the page is moved, not put in again", 
   for (const id of ["g1", "g3"]) expect(document.querySelector(`[data-terminal-slot=${id}] > .terminal-host`)).not.toBeNull();
 });
 
+test("closing the window while a file asks shows that question on top, with the keys", async () => {
+  write("a", "one.ts");
+  await act(async () => shown.bar.onCloseTab("a"));
+  await closeWindow();
+  const questions = () => [...document.querySelectorAll("[role=alertdialog]")].map(q => q.textContent);
+  expect(questions()).toHaveLength(2);
+  expect(questions()[1]).toContain("Keep openClose anyway");
+  await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  expect(questions()).toHaveLength(1);
+  expect(questions()[0]).toContain("Keep editing");
+});
+
 const preview = (id: string) => {
   const body = document.querySelector(`[data-terminal-slot=${id}]`)!.appendChild(document.createElement("div"));
   body.className = "file-body";
