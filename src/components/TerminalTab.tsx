@@ -17,6 +17,7 @@ import type { DiffMode } from "../lib/diff";
 import { fileLinkProvider, fileUrlPath } from "../lib/fileLinks";
 import { promptRef } from "../lib/promptRef";
 import { panelShortcut } from "../lib/panelKeys";
+import { withKeys } from "../lib/shortcuts";
 import { createTerminal, onAttention as listenForAttention, openLinkOnModifier } from "../lib/createTerminal";
 import { keyAction } from "../lib/terminalKeys";
 import { formatPaths } from "../lib/terminalPaths";
@@ -1274,7 +1275,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
               className={`terminal-activity-btn ${activeFile?.sketch ? "active" : ""}`}
               disabled={!tab.projectPath}
               onClick={() => { openSketch(); hideTt(); }}
-              onMouseEnter={(e) => showTt("Sketch (Ctrl+Shift+D)", e.currentTarget)}
+              onMouseEnter={(e) => showTt(withKeys("Sketch", "sketch"), e.currentTarget)}
               onMouseLeave={hideTt}
               aria-label="Open a sketch"
             >
@@ -1283,7 +1284,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
             <button
               className={`terminal-activity-btn ${findSeq > 0 ? "active" : ""}`}
               onClick={() => { openFind(); hideTt(); }}
-              onMouseEnter={(e) => showTt("Find in terminal (F3)", e.currentTarget)}
+              onMouseEnter={(e) => showTt(withKeys("Find in terminal", "findInTerminal"), e.currentTarget)}
               onMouseLeave={hideTt}
               aria-label="Find in terminal"
             >

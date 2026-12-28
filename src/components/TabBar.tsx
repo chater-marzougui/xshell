@@ -17,6 +17,7 @@ import { groupStatus, type TabStatus } from "../lib/tabStatus";
 import { SPRITES, spriteSheet } from "../lib/pixelArt";
 import { tabLabels } from "../lib/tabNames";
 import { useTabShortcuts } from "../hooks/useTabShortcuts";
+import { matches, shortcutLabel, useShortcuts, withKeys } from "../lib/shortcuts";
 
 const STATUS_LABEL: Record<TabStatus, string> = { working: "Working", waiting: "Needs your attention", done: "Finished" };
 
@@ -285,22 +286,21 @@ export function TabBar({ onPinTab, onRenameTab, leftovers, tabStatus, tabs, entr
   const [tooltip, setTooltip] = useState<{ text: string; rect: DOMRect } | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent);
-  const shortcutLabel = isMac ? "⌘ K" : "Ctrl K";
+  useShortcuts();
+  const quickKeys = shortcutLabel("quickActions").replace("Cmd", "⌘").replace(/\+(?=.)/g, " ");
 
-  // Global Cmd/Ctrl+K toggles the tab search dialog. Capture-phase + preventDefault so
+  // Global Cmd/Ctrl+K (unless changed) toggles the tab search dialog. Capture-phase + preventDefault so
   // the active terminal (xterm) doesn't also see the keystroke as kill-to-end-of-line.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const mod = isMac ? e.metaKey : e.ctrlKey;
-      if (!mod || e.shiftKey || e.altKey) return;
-      if (e.key.toLowerCase() !== "k") return;
+      if (!matches("quickActions", e)) return;
       e.preventDefault();
       e.stopPropagation();
       setSearchOpen(v => !v);
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [isMac]);
+  }, []);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const startRename = (id: string) => { setRenamingId(id); setTooltip(null); };
   // Back to typing in the terminal.
@@ -502,9 +502,9 @@ export function TabBar({ onPinTab, onRenameTab, leftovers, tabStatus, tabs, entr
 
       {leftovers}
 
-      <button className={`tb-search-btn ${searchOpen ? "active" : ""}`} onClick={() => setSearchOpen(v => !v)} onMouseEnter={(e) => showTooltip(`Quick Actions (${shortcutLabel})`, e.currentTarget)} onMouseLeave={hideTooltip} aria-label="Quick Actions">
+      <button className={`tb-search-btn ${searchOpen ? "active" : ""}`} onClick={() => setSearchOpen(v => !v)} onMouseEnter={(e) => showTooltip(withKeys("Quick Actions", "quickActions"), e.currentTarget)} onMouseLeave={hideTooltip} aria-label="Quick Actions">
         <Command size={13} />
-        <span className="tb-search-kbd">{shortcutLabel}</span>
+        {quickKeys && <span className="tb-search-kbd">{quickKeys}</span>}
       </button>
 
       <button className={`tb-settings-btn ${activeTabId === "settings" ? "active" : ""}`} onClick={onOpenSettings} onMouseEnter={(e) => showTooltip(updateAvailable ? "Settings — update available" : "Settings", e.currentTarget)} onMouseLeave={hideTooltip} aria-label="Settings">

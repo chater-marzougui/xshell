@@ -1928,3 +1928,12 @@ input, textarea, [contenteditable="true"], .xterm, .xterm *, .selectable { user-
 /* Find in the terminal output */
 .terminal-find { position: absolute; top: 8px; right: 18px; z-index: 6; max-width: calc(100% - 36px); border: 1px solid var(--border-default); border-radius: var(--radius-sm); background: var(--bg-surface); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3); }
 .terminal-find button.active { background: var(--bg-active); color: var(--accent-terracotta); }
+
+/* Keyboard shortcuts (settings) */
+.shortcut-row { padding: 6px 0; border-bottom: 1px solid var(--border-subtle); }
+.shortcut-line { display: flex; align-items: center; gap: 6px; }
+.shortcut-line .settings-row-title { flex: 1; min-width: 0; margin: 0; }
+.shortcut-keys { min-width: 140px; justify-content: center; font-family: var(--font-mono); }
+.shortcut-keys.recording { border-color: var(--accent-terracotta); color: var(--text-primary); }
+.shortcut-why { margin-top: 4px; font-size: 11px; color: var(--accent-coral); text-align: right; }
+.shortcut-note { margin: 0 0 10px; font-size: 11px; color: var(--text-tertiary); }

@@ -8,6 +8,7 @@ import { ChevronDown, MessageSquarePlus, Plus, Sparkles, Trash2 } from "lucide-r
 import { askToDraw, isAgentDrawing, parseDrawing, placeDrawing, type Drawing } from "../lib/drawing";
 import { blobToBase64 } from "../lib/blob";
 import { DROP_PATHS_EVENT } from "../lib/pathDrag";
+import { matches, useShortcuts, withKeys } from "../lib/shortcuts";
 import { exportSize, imageFileName, isImagePath, shapesToSend, sketchName } from "../lib/sketch";
 import { loadPicture } from "../lib/sketchPicture";
 
@@ -60,6 +61,7 @@ async function drawingScene(drawing: Drawing): Promise<{ elements: readonly Exca
 export default function SketchPad({ path, root, visible, theme, onAddFiles, onAsk, onOpen, onRenamed, onDeleted }: Props) {
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
   const [initial, setInitial] = useState<ExcalidrawInitialDataState | null>(null);
+  useShortcuts();
   const [unreadable, setUnreadable] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [empty, setEmpty] = useState(true);
@@ -262,7 +264,7 @@ export default function SketchPad({ path, root, visible, theme, onAddFiles, onAs
         {onAsk && <button className="diff-action" onClick={ask} title="Let the agent draw here: finish the sentence at the prompt"><Sparkles size={13} />Ask to draw</button>}
         {/* Separate, because a shape stays selected after drawing it. */}
         {hasSelection && <button className="diff-action" onClick={() => addToPrompt(true)} title="Add only the selected shapes to the prompt">Selection only</button>}
-        <button className="diff-action" disabled={empty} onClick={() => addToPrompt()} title="Add as an image to the prompt (Ctrl+L)">
+        <button className="diff-action" disabled={empty} onClick={() => addToPrompt()} title={withKeys("Add as an image to the prompt", "addToPrompt")}>
           <MessageSquarePlus size={13} />Add to prompt
         </button>
         {list && (
@@ -279,7 +281,7 @@ export default function SketchPad({ path, root, visible, theme, onAddFiles, onAs
         onPointerEnter={() => api?.refresh()}
         onPointerDownCapture={() => setList(null)}
         onKeyDownCapture={e => {
-          if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "l") { e.preventDefault(); e.stopPropagation(); addToPrompt(); }
+          if (matches("addToPrompt", e)) { e.preventDefault(); e.stopPropagation(); addToPrompt(); }
         }}
         onClickCapture={e => {
           // Links would replace the app itself.

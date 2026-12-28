@@ -6,6 +6,7 @@ import { fileIconUrl } from "../lib/fileIcons";
 import { findInText, type TextMatch } from "../lib/findInText";
 import { codeChunks, highlightLines, langForPath } from "../lib/highlight";
 import { closeFile, fileKey, openFile, renameFile, type OpenFiles } from "../lib/openFiles";
+import { matches, useShortcuts, withKeys } from "../lib/shortcuts";
 import { isImagePath, sketchName } from "../lib/sketch";
 import { renderMarkdown, stripFrontmatter } from "../markdown";
 
@@ -243,6 +244,7 @@ function FileBody({ path, rootPath, target, visible, onAddToPrompt, onSketchImag
     return () => document.removeEventListener("selectionchange", update);
   }, []);
 
+  useShortcuts();
   const canFind = view?.kind === "text";
   const openFind = () => { setRendered(false); setFindOpen(true); };
   const inRoot = path.toLowerCase().startsWith(rootPath.toLowerCase());
@@ -250,12 +252,12 @@ function FileBody({ path, rootPath, target, visible, onAddToPrompt, onSketchImag
 
   return (
     <div className="file-body" ref={rootRef} tabIndex={-1} onKeyDown={e => {
-      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f" && canFind) { e.preventDefault(); openFind(); }
-      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "l") { e.preventDefault(); onAddToPrompt(selection); }
+      if (matches("findInFile", e) && canFind) { e.preventDefault(); openFind(); }
+      if (matches("addToPrompt", e)) { e.preventDefault(); onAddToPrompt(selection); }
     }}>
       <div className="file-bar">
         <span className="file-bar-path" title={path}>{shownPath}</span>
-        <button onMouseDown={e => e.preventDefault()} onClick={() => onAddToPrompt(selection)} title="Add to the prompt (Ctrl+L)">
+        <button onMouseDown={e => e.preventDefault()} onClick={() => onAddToPrompt(selection)} title={withKeys("Add to the prompt", "addToPrompt")}>
           <MessageSquarePlus size={13} />{selection && <span>{selection.end > selection.start ? `Lines ${selection.start}–${selection.end}` : `Line ${selection.start}`}</span>}
         </button>
         {view?.kind === "image" && isImagePath(path) && <button onClick={() => onSketchImage(path)} title="Sketch on this image"><PencilRuler size={13} /></button>}
@@ -263,7 +265,7 @@ function FileBody({ path, rootPath, target, visible, onAddToPrompt, onSketchImag
         {isMarkdown && canFind && (
           <button onClick={() => { setFindOpen(false); setRendered(r => !r); }} title={rendered ? "Show source" : "Show formatted"}>{rendered ? <Code size={13} /> : <BookOpen size={13} />}</button>
         )}
-        {canFind && <button onClick={openFind} title="Find in file (Ctrl+F)"><Search size={13} /></button>}
+        {canFind && <button onClick={openFind} title={withKeys("Find in file", "findInFile")}><Search size={13} /></button>}
         <button onClick={() => invoke("reveal_in_explorer", { path }).catch(() => {})} title="Reveal in folder"><FolderOpen size={13} /></button>
       </div>
       {error && <div className="file-notice file-notice-error">{view ? "This file can no longer be read. Showing the last version." : `This file can't be opened: ${error}`}</div>}

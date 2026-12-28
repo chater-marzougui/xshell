@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { isRecording } from "../lib/shortcuts";
 import { tabSlot } from "../lib/tabNames";
 
 const HINT_DELAY_MS = 350;
@@ -14,6 +15,8 @@ export function useTabShortcuts(ids: string[], onSelect: (id: string) => void, i
     let timer = 0;
     const hide = () => { window.clearTimeout(timer); setHint(false); };
     const down = (e: KeyboardEvent) => {
+      // The settings are waiting for new keys, and say no to these themselves.
+      if (isRecording()) return;
       if (e.key === modifier) {
         if (e.repeat || e.ctrlKey || e.shiftKey) return;
         window.clearTimeout(timer);
