@@ -70,6 +70,10 @@ interface SettingsViewProps {
   onSetShortcuts: (custom: CustomShortcuts) => void;
   keepAwake: boolean;
   onSetKeepAwake: (enabled: boolean) => void;
+  askBeforeClosing: boolean;
+  onSetAskBeforeClosing: (enabled: boolean) => void;
+  taskbarBadge: boolean;
+  onSetTaskbarBadge: (enabled: boolean) => void;
   updateInfo: UpdateInfo;
 }
 
@@ -180,7 +184,7 @@ function Section({ title, description, children }: { title: string; description?
   );
 }
 
-export function SettingsView({ theme, onSetTheme, defaultAgent, onSetDefaultAgent, gitLazyPolling, onSetGitLazyPolling, gitChangesTree, onSetGitChangesTree, fileExplorerOnStart, onSetFileExplorerOnStart, contextTreeEnabled, onSetContextTreeEnabled, terminalBgColor, onSetTerminalBgColor, defaultTerminalFontSize, onSetDefaultTerminalFontSize, notifications, checkRemote, onSetCheckRemote, leftoverMode, onSetLeftoverMode, onSetNotifications, alwaysOnTop, onSetAlwaysOnTop, defaultShell, onSetDefaultShell, fullscreenRendering, onSetFullscreenRendering, forceSyncOutput, onSetForceSyncOutput, webglRendering, onSetWebglRendering, terminalFontWeight, onSetTerminalFontWeight, eagerInitTabs, onSetEagerInitTabs, showRateLimitInSidebar, onSetShowRateLimitInSidebar, showSessionRowMetrics, onSetShowSessionRowMetrics, showSessionRowMetricsCodex, onSetShowSessionRowMetricsCodex, showSessionRowMetricsOpencode, onSetShowSessionRowMetricsOpencode, showRateLimitInSidebarCodex, onSetShowRateLimitInSidebarCodex, showTerminalHeaderStats, onSetShowTerminalHeaderStats, showProjectStatsChart, onSetShowProjectStatsChart, onSetShortcuts, keepAwake, onSetKeepAwake, updateInfo }: SettingsViewProps) {
+export function SettingsView({ theme, onSetTheme, defaultAgent, onSetDefaultAgent, gitLazyPolling, onSetGitLazyPolling, gitChangesTree, onSetGitChangesTree, fileExplorerOnStart, onSetFileExplorerOnStart, contextTreeEnabled, onSetContextTreeEnabled, terminalBgColor, onSetTerminalBgColor, defaultTerminalFontSize, onSetDefaultTerminalFontSize, notifications, checkRemote, onSetCheckRemote, leftoverMode, onSetLeftoverMode, onSetNotifications, alwaysOnTop, onSetAlwaysOnTop, defaultShell, onSetDefaultShell, fullscreenRendering, onSetFullscreenRendering, forceSyncOutput, onSetForceSyncOutput, webglRendering, onSetWebglRendering, terminalFontWeight, onSetTerminalFontWeight, eagerInitTabs, onSetEagerInitTabs, showRateLimitInSidebar, onSetShowRateLimitInSidebar, showSessionRowMetrics, onSetShowSessionRowMetrics, showSessionRowMetricsCodex, onSetShowSessionRowMetricsCodex, showSessionRowMetricsOpencode, onSetShowSessionRowMetricsOpencode, showRateLimitInSidebarCodex, onSetShowRateLimitInSidebarCodex, showTerminalHeaderStats, onSetShowTerminalHeaderStats, showProjectStatsChart, onSetShowProjectStatsChart, onSetShortcuts, keepAwake, onSetKeepAwake, askBeforeClosing, onSetAskBeforeClosing, taskbarBadge, onSetTaskbarBadge, updateInfo }: SettingsViewProps) {
   const [active, setActive] = useState<Category>("appearance");
   const [wizardOpen, setWizardOpen] = useState(false);
   // Has the user run the wizard? Drives the disabled-state of the rate-limit + session-row
@@ -452,14 +456,20 @@ export function SettingsView({ theme, onSetTheme, defaultAgent, onSetDefaultAgen
                 <SettingRow title="Tell me when an agent needs me" description="Shows a Windows notification when an agent finishes or asks something. Click it to open the tab.">
                   <Toggle checked={notifications} onChange={onSetNotifications} />
                 </SettingRow>
+                <SettingRow title="Number on the taskbar icon" description="How many tabs need you or have finished.">
+                  <Toggle label="Number on the taskbar icon" checked={taskbarBadge} onChange={onSetTaskbarBadge} />
+                </SettingRow>
               </Section>
-              {detectPlatform() === "windows" && (
-                <Section title="While agents work">
+              <Section title="While agents work">
+                {detectPlatform() === "windows" && (
                   <SettingRow title="Keep the PC awake" description="Windows doesn't go to sleep until the agents finish. The screen can still turn off.">
                     <Toggle label="Keep the PC awake" checked={keepAwake} onChange={onSetKeepAwake} />
                   </SettingRow>
-                </Section>
-              )}
+                )}
+                <SettingRow title="Ask before closing xshell" description="When an agent is still working. Closing ends it.">
+                  <Toggle label="Ask before closing xshell" checked={askBeforeClosing} onChange={onSetAskBeforeClosing} />
+                </SettingRow>
+              </Section>
               <Section title="Git" description="For the projects you have open.">
                 <SettingRow title="Check for new commits" description="Asks the remote every 15 minutes and offers to pull. Nothing changes in your files until you do.">
                   <Toggle checked={checkRemote} onChange={onSetCheckRemote} />

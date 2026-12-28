@@ -1,0 +1,34 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import type { CloseQuestion } from "../lib/closing";
+
+// Holds the window open while `ask` has a question. Logging off and shutting down never come here.
+export function useCloseGuard(ask: () => CloseQuestion | null) {
+  const [question, setQuestion] = useState<CloseQuestion | null>(null);
+  const latest = useRef(ask);
+  latest.current = ask;
+  const open = useRef(false);
+
+  // Listens once: a close between two listeners would go through unasked.
+  useEffect(() => {
+    const win = getCurrentWindow();
+    const unlisten = win.onCloseRequested(async (event) => {
+      if (!open.current) {
+        let next: CloseQuestion | null = null;
+        // Never a window that cannot be closed.
+        try { next = latest.current(); } catch (e) { console.error(e); }
+        if (!next) return;
+        open.current = true;
+        setQuestion(next);
+      }
+      event.preventDefault();
+      // A question behind a minimised window cannot be answered.
+      try { await win.unminimize(); await win.show(); await win.setFocus(); } catch (_) {}
+    });
+    return () => { unlisten.then(stop => stop(), () => {}); };
+  }, []);
+
+  const cancel = useCallback(() => { open.current = false; setQuestion(null); }, []);
+  const confirm = useCallback(() => { getCurrentWindow().destroy().catch(cancel); }, [cancel]);
+  return { question, confirm, cancel };
+}

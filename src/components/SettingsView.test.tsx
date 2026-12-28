@@ -7,11 +7,11 @@ import { SettingsView } from "./SettingsView";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(() => Promise.resolve({ stats_dir_present: false, stats_session_count: 0 })), Channel: class {} }));
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
-async function behavior(userAgent: string, onSetKeepAwake = vi.fn()) {
+async function behavior(userAgent: string, onSetKeepAwake = vi.fn(), extra: object = {}) {
   vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent);
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
-  const props: any = { theme: "dark", terminalBgColor: "#000000", updateInfo: {}, keepAwake: true, onSetKeepAwake };
+  const props: any = { theme: "dark", terminalBgColor: "#000000", updateInfo: {}, keepAwake: true, onSetKeepAwake, ...extra };
   await act(async () => root.render(<SettingsView {...props} />));
   act(() => { [...host.querySelectorAll<HTMLElement>(".settings-nav-item")].find(e => e.textContent === "Behavior")!.click(); });
   return host;
@@ -33,4 +33,24 @@ test("the keep-awake setting is under While agents work, on Windows", async () =
 test("the keep-awake setting is not shown elsewhere", async () => {
   const host = await behavior("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)");
   expect(host.textContent).not.toContain("Keep the PC awake");
+});
+
+const rowNamed = (host: HTMLElement, title: string) => [...host.querySelectorAll(".settings-row")].find(r => r.querySelector(".settings-row-title")?.textContent === title)!;
+
+test.each([
+  ["Ask before closing xshell", "When an agent is still working. Closing ends it.", "While agents work", "askBeforeClosing", "onSetAskBeforeClosing"],
+  ["Number on the taskbar icon", "How many tabs need you or have finished.", "Notifications", "taskbarBadge", "onSetTaskbarBadge"],
+])("%s is in its section, on every platform", async (title, description, section, value, setter) => {
+  for (const agent of ["Mozilla/5.0 (Windows NT 10.0)", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"]) {
+    const change = vi.fn();
+    const host = await behavior(agent, vi.fn(), { [value]: true, [setter]: change });
+    const row = rowNamed(host, title);
+    expect(row.closest(".settings-section")!.querySelector(".settings-section-title")!.textContent).toBe(section);
+    expect(row.querySelector(".settings-row-desc")!.textContent).toBe(description);
+    const box = row.querySelector("input")!;
+    expect(box.checked).toBe(true);
+    expect(box.getAttribute("aria-label")).toBe(title);
+    act(() => box.click());
+    expect(change).toHaveBeenCalledWith(false);
+  }
 });
