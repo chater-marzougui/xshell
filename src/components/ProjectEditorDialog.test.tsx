@@ -30,7 +30,7 @@ async function dialog(settings: ProjectSettings = {}) {
 }
 const button = (name: string) => [...host.querySelectorAll("button")].find(b => b.textContent!.trim() === name);
 const press = async (name: string) => { await act(async () => button(name)!.click()); };
-const slider = () => host.querySelector<HTMLInputElement>('input[type="range"]');
+const slider = () => host.querySelector<HTMLInputElement>('input[aria-label="Strength"]');
 
 test("an image icon keeps its color, and can be given one", async () => {
   const onSave = await dialog({ icon: "img:C:\\i.png", color: "#112233" });
@@ -90,4 +90,22 @@ test("a picture that does not decode is said so", async () => {
   await dialog({ background: { path: "C:\\bad.png", strength: 20 } });
   act(() => { host.querySelector(".project-background-preview img")!.dispatchEvent(new Event("error")); });
   expect(host.querySelector('[role="alert"]')!.textContent).toBe("This picture can't be read.");
+});
+
+test("the color has an opacity of its own, which follows the general setting until it is changed", async () => {
+  const opacity = () => host.querySelector<HTMLInputElement>('input[aria-label="Color opacity"]')!;
+  let onSave = await dialog();
+  expect(opacity().value).toBe("40");
+  await press("Save");
+  expect(onSave.mock.calls[0][0].colorStrength).toBeUndefined();
+  act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(opacity(), "15"); opacity().dispatchEvent(new Event("input", { bubbles: true })); });
+  await press("Save");
+  expect(onSave.mock.calls[1][0].colorStrength).toBe(15);
+  act(() => root.unmount());
+  onSave = await dialog({ color: "#112233", colorStrength: 70 });
+  expect(opacity().value).toBe("70");
+  await press("Default");
+  expect(opacity().value).toBe("40");
+  await press("Save");
+  expect(onSave.mock.calls[0][0]).toMatchObject({ color: "#112233", colorStrength: undefined });
 });

@@ -36,11 +36,11 @@ function getInitials(name: string): string {
   return name.slice(0, 2).toUpperCase();
 }
 
-function ProjectSidebarIcon({ iconValue, color, name, highlighted, mini }: { iconValue?: string; color?: string; name: string; highlighted: boolean; mini?: boolean }) {
+function ProjectSidebarIcon({ iconValue, color, strength, name, highlighted, mini }: { iconValue?: string; color?: string; strength?: number; name: string; highlighted: boolean; mini?: boolean }) {
   const imgSrc = useProjectImage(iconValue);
   if (imgSrc) return <div className={`ds-icon ds-project ${mini ? "ds-icon-mini" : ""}`}><img src={imgSrc} className="ds-project-img" alt="" /></div>;
   // Custom color wins — selection uses terracotta only when the project has no custom color set.
-  const bg = iconColor(color) || (highlighted ? "var(--accent-terracotta)" : undefined);
+  const bg = iconColor(color || (highlighted ? "var(--accent-terracotta)" : undefined), strength);
   return <div className={`ds-icon ds-project ${mini ? "ds-icon-mini" : ""}`} style={{ background: bg }}>{iconValue || getInitials(name)}</div>;
 }
 
@@ -102,7 +102,7 @@ function FolderMiniGrid({ paths, projectIcons, projects }: { paths: string[]; pr
         const settings = projectIcons[pl];
         const proj = byPath.get(pl);
         const displayName = settings?.customName || proj?.name || p.split(/[\\/]/).pop() || p;
-        return <ProjectSidebarIcon key={p} iconValue={settings?.icon} color={settings?.color} name={displayName} highlighted={false} mini />;
+        return <ProjectSidebarIcon key={p} iconValue={settings?.icon} color={settings?.color} strength={settings?.colorStrength} name={displayName} highlighted={false} mini />;
       })}
       {Array.from({ length: Math.max(0, 4 - first4.length) }).map((_, i) => (
         <div key={`pad-${i}`} className="ds-icon-mini ds-icon-mini-empty" />
@@ -448,7 +448,7 @@ export function Sidebar({ projects, projectIcons, selectedProject, activeCountBy
         onPointerDown={(e) => startProjectDrag(e, path, parentFolderId)}
       >
         {indicatorBefore && <div className="ds-drop-line ds-drop-line-before" />}
-        <ProjectSidebarIcon iconValue={customIcon} color={settings?.color} name={displayName} highlighted={highlighted} />
+        <ProjectSidebarIcon iconValue={customIcon} color={settings?.color} strength={settings?.colorStrength} name={displayName} highlighted={highlighted} />
         {activeCount > 0 && <div className="ds-active-badge" title={`${activeCount} active session${activeCount > 1 ? "s" : ""}`}>{activeCount}</div>}
         <div className="ds-indicator" />
         {indicatorAfter && <div className="ds-drop-line ds-drop-line-after" />}
@@ -548,7 +548,7 @@ export function Sidebar({ projects, projectIcons, selectedProject, activeCountBy
           const displayName = settings?.customName || proj?.name || drag.source.path.split(/[\\/]/).pop() || "Project";
           return (
             <div {...commonProps}>
-              <ProjectSidebarIcon iconValue={settings?.icon} color={settings?.color} name={displayName} highlighted={false} />
+              <ProjectSidebarIcon iconValue={settings?.icon} color={settings?.color} strength={settings?.colorStrength} name={displayName} highlighted={false} />
             </div>
           );
         }

@@ -14,14 +14,14 @@ export function projectColor(path: string, chosen?: string): string {
 }
 
 // One color for each project among the paths.
-export function lineColors(paths: (string | undefined)[], all: Record<string, ProjectSettings>): string[] {
+export function lineColors(paths: (string | undefined)[], all: Record<string, ProjectSettings>): { color: string; strength?: number }[] {
   const keys = new Set(paths.flatMap(path => path ? [path.toLowerCase()] : []));
-  return [...keys].map(key => projectColor(key, all[key]?.color));
+  return [...keys].map(key => ({ color: projectColor(key, all[key]?.color), strength: all[key]?.colorStrength }));
 }
 
-// How strong they are shown is one setting for all, so full colors don't shout.
+// How strong they are shown is one setting, which a project can replace, so full colors don't shout.
 export const STRENGTH = { min: 10, max: 100 };
-export const iconColor = (chosen: string | undefined) => chosen && `color-mix(in oklab, ${chosen} var(--project-strength), var(--bg-elevated))`;
+export const iconColor = (chosen: string | undefined, strength?: number) => chosen && `color-mix(in oklab, ${chosen} ${strength === undefined ? "var(--project-strength)" : `${strength}%`}, var(--bg-elevated))`;
 function showStrength() {
   const strength = Math.min(STRENGTH.max, Math.max(STRENGTH.min, getAppearance().projectStrength));
   document.documentElement.style.setProperty("--project-strength", `${strength}%`);

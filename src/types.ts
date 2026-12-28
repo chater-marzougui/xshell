@@ -88,6 +88,7 @@ export interface ProjectSettings {
   customName?: string; // user-supplied display name; falls back to ProjectInfo.name when empty
   folders?: SessionFolder[];
   commands?: ProjectCommand[]; // the run button's saved commands
+  colorStrength?: number; // in percent; without it, the one from Settings
   background?: { path: string; strength: number }; // picture over its terminals; strength in percent
 }
 

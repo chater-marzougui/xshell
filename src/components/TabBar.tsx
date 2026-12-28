@@ -67,18 +67,18 @@ function tabInitials(name: string): string {
 // A small version of the sidebar's project icon, sized for a tab. Shows the project image when set,
 // otherwise an emoji / initials over the project's custom color. `linked` adds the ring that the old
 // status dot used to convey (this tab's project is the one currently hovered/selected/linked).
-export function TabProjectIcon({ iconValue, color, name, linked }: { iconValue?: string; color?: string; name: string; linked: boolean }) {
+export function TabProjectIcon({ iconValue, color, strength, name, linked }: { iconValue?: string; color?: string; strength?: number; name: string; linked: boolean }) {
   const imgSrc = useProjectImage(iconValue);
   const cls = `tab-project-icon ${linked ? "tab-project-icon-linked" : ""}`;
   if (imgSrc) return <div className={cls}><img src={imgSrc} className="tab-project-img" alt="" /></div>;
-  return <div className={cls} style={{ background: iconColor(color) }}>{iconValue || tabInitials(name)}</div>;
+  return <div className={cls} style={{ background: iconColor(color, strength) }}>{iconValue || tabInitials(name)}</div>;
 }
 
 // A line in the color of each project in the tab, so tabs of one project are easy to spot.
 function ProjectLine({ paths, projectIcons }: { paths: (string | undefined)[]; projectIcons: Record<string, ProjectSettings> }) {
   const { projectLine } = useAppearance();
   const colors = projectLine ? lineColors(paths, projectIcons) : [];
-  return colors.length ? <span className="tab-project-line" aria-hidden="true">{colors.map((color, i) => <span key={i} style={{ "--project-color": color } as React.CSSProperties} />)}</span> : null;
+  return colors.length ? <span className="tab-project-line" aria-hidden="true">{colors.map(({ color, strength }, i) => <span key={i} style={{ "--project-color": color, ...(strength !== undefined && { "--project-strength": `${strength}%` }) } as React.CSSProperties} />)}</span> : null;
 }
 
 // Title, second line and icon of a tab, as the bar and the Ctrl+Tab list show it.
@@ -86,7 +86,7 @@ export function tabLook(tab: Tab, projectIcons: Record<string, ProjectSettings>,
   const settings = tab.projectPath ? projectIcons[tab.projectPath.toLowerCase()] : undefined;
   const project = settings?.customName || tab.projectName || "";
   const icon = tab.shellMode === "raw" ? <ShellIcon id={tab.shellId} size={14} className="tab-shell-icon" />
-    : project ? <TabProjectIcon iconValue={settings?.icon} color={settings?.color} name={project} linked={linked} />
+    : project ? <TabProjectIcon iconValue={settings?.icon} color={settings?.color} strength={settings?.colorStrength} name={project} linked={linked} />
     : <div className={`tab-dot ${linked ? "tab-dot-active" : ""}`} />;
   return { ...tabLabels(tab, project), icon };
 }

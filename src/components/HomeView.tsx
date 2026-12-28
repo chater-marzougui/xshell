@@ -608,7 +608,7 @@ function ProjectIcon({ project, projectIcons, size }: { project: ProjectInfo; pr
   // and at 18px (recent-project pills) alike.
   const radius = Math.round(size * 0.28);
   if (imgSrc) return <img src={imgSrc} style={{ width: size, height: size, borderRadius: radius, objectFit: "cover", flexShrink: 0 }} alt="" />;
-  const bg = iconColor(settings?.color) || "var(--accent-terracotta)";
+  const bg = iconColor(settings?.color || "var(--accent-terracotta)", settings?.colorStrength);
   return (
     <div style={{ width: size, height: size, borderRadius: radius, background: bg, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-primary)", fontSize: iconValue ? size * 0.5 : Math.max(7, size * 0.35), fontWeight: 600, flexShrink: 0 }}>
       {iconValue || displayName.slice(0, 2).toUpperCase()}

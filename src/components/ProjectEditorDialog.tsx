@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, useMemo } from "react";
 import { X, Image as ImageIcon } from "lucide-react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { iconColor } from "../lib/projectColor";
+import { iconColor, STRENGTH as COLOR_STRENGTH } from "../lib/projectColor";
 import { useProjectImage } from "../hooks/useProjectImage";
+import { useAppearance } from "../lib/appearance";
 import { ColorPicker } from "./ColorPicker";
 import { PICTURE_TYPES, STRENGTH, strengthOf, usePicture } from "./ProjectBackground";
 import type { ProjectInfo, ProjectSettings } from "../types";
@@ -28,9 +29,9 @@ function deriveInitials(name: string): string {
   return name.slice(0, 2).toUpperCase();
 }
 
-function IconPreview({ mode, letters, emoji, imagePath, name, color, size = 56 }: { mode: IconMode; letters: string; emoji: string; imagePath: string; name: string; color?: string; size?: number }) {
+function IconPreview({ mode, letters, emoji, imagePath, name, color, strength, size = 56 }: { mode: IconMode; letters: string; emoji: string; imagePath: string; name: string; color?: string; strength?: number; size?: number }) {
   const imgSrc = useProjectImage(mode === "image" && imagePath ? `img:${imagePath}` : undefined);
-  const bg = iconColor(color) || "var(--accent-terracotta)";
+  const bg = iconColor(color || "var(--accent-terracotta)", strength);
   if (mode === "image" && imgSrc) {
     return <img src={imgSrc} style={{ width: size, height: size, borderRadius: 14, objectFit: "cover" }} alt="" />;
   }
@@ -65,6 +66,9 @@ export function ProjectEditorDialog({ project, settings, onSave, onClose }: Prop
   const [emoji, setEmoji] = useState(initialMode === "emoji" ? initialIcon : "");
   const [imagePath, setImagePath] = useState(initialMode === "image" ? initialIcon.slice(4) : "");
   const [color, setColor] = useState<string | undefined>(settings.color);
+  const [colorStrength, setColorStrength] = useState(settings.colorStrength);
+  const { projectStrength } = useAppearance();
+  const opacity = colorStrength ?? projectStrength;
   const [picture, setPicture] = useState(settings.background?.path || "");
   const [strength, setStrength] = useState(strengthOf(settings.background?.strength));
   const preview = usePicture(picture || undefined);
@@ -86,7 +90,7 @@ export function ProjectEditorDialog({ project, settings, onSave, onClose }: Prop
     else if (mode === "emoji") icon = emoji;
     else if (mode === "image" && imagePath) icon = `img:${imagePath}`;
     const background = picture ? { path: picture, strength } : undefined;
-    onSave({ icon: icon || undefined, color, customName: trimmedName || undefined, background });
+    onSave({ icon: icon || undefined, color, colorStrength, customName: trimmedName || undefined, background });
     onClose();
   };
 
@@ -113,7 +117,7 @@ export function ProjectEditorDialog({ project, settings, onSave, onClose }: Prop
         </div>
         <div className="settings-body">
           <div className="edit-preview-row">
-            <IconPreview mode={mode} letters={letters} emoji={emoji} imagePath={imagePath} name={effectiveName} color={color} />
+            <IconPreview mode={mode} letters={letters} emoji={emoji} imagePath={imagePath} name={effectiveName} color={color} strength={colorStrength} />
             <div className="edit-preview-info">
               <div className="edit-preview-name">{effectiveName}</div>
               <div className="edit-preview-path" title={project.path}>{project.path}</div>
@@ -158,6 +162,12 @@ export function ProjectEditorDialog({ project, settings, onSave, onClose }: Prop
           {/* For image icons too: the color also marks the project's tabs. */}
           <div className="edit-field">
             <ColorPicker value={color} onChange={setColor} />
+            <div className="project-background-strength">
+              Opacity
+              <input type="range" aria-label="Color opacity" min={COLOR_STRENGTH.min} max={COLOR_STRENGTH.max} step={5} value={opacity} onChange={(e) => setColorStrength(Number(e.target.value))} />
+              <span>{opacity}%</span>
+              {colorStrength !== undefined && <button className="btn btn-ghost" title="As in Settings → Appearance" onClick={() => setColorStrength(undefined)}>Default</button>}
+            </div>
           </div>
 
           <div className="edit-field">

@@ -50,10 +50,10 @@ function getInitials(name: string): string {
   return name.slice(0, 2).toUpperCase();
 }
 
-function ProjectMiniIcon({ iconValue, color, name }: { iconValue?: string; color?: string; name: string }) {
+function ProjectMiniIcon({ iconValue, color, strength, name }: { iconValue?: string; color?: string; strength?: number; name: string }) {
   const imgSrc = useProjectImage(iconValue);
   if (imgSrc) return <div className="ts-project-icon"><img src={imgSrc} className="ts-project-img" alt="" /></div>;
-  return <div className="ts-project-icon" style={{ background: iconColor(color) }}>{iconValue || getInitials(name || "?")}</div>;
+  return <div className="ts-project-icon" style={{ background: iconColor(color, strength) }}>{iconValue || getInitials(name || "?")}</div>;
 }
 
 export function QuickActionsDialog({ tabs, activeTabId, projectIcons, pinnedProjects, contextProject, hoveredProjectPath, linkedProjectPath, selectedProjectPath, hasActiveTab, installedAgents, onSelectTab, onCloseTab, onNewChat, onNewShell, onGoHome, onOpenSettings, onToggleSidebar, onClose }: QuickActionsDialogProps) {
@@ -272,7 +272,7 @@ export function QuickActionsDialog({ tabs, activeTabId, projectIcons, pinnedProj
                 <div data-ts-idx={i} className={`ts-row ${isHighlighted ? "highlighted" : ""} ${isActive ? "active" : ""}`} onMouseEnter={() => handleHover(i)} onClick={() => { onSelectTab(tab.id); onClose(); }}>
                   {isRawShell
                     ? <div className="ts-project-icon ts-shell-slot"><ShellIcon id={tab.shellId} size={16} /></div>
-                    : <ProjectMiniIcon iconValue={settings?.icon} color={settings?.color} name={projDisplayName || "?"} />}
+                    : <ProjectMiniIcon iconValue={settings?.icon} color={settings?.color} strength={settings?.colorStrength} name={projDisplayName || "?"} />}
                   <div className="ts-row-text">
                     <div className="ts-row-title">{displayTitle}</div>
                     {displaySubtitle && <div className="ts-row-sub">{displaySubtitle}</div>}
@@ -333,7 +333,7 @@ export function QuickActionsDialog({ tabs, activeTabId, projectIcons, pinnedProj
                 onMouseEnter={() => handleHover(i)}
                 onClick={() => { onNewChat(proj); onClose(); }}
               >
-                <ProjectMiniIcon iconValue={settings?.icon} color={settings?.color} name={display} />
+                <ProjectMiniIcon iconValue={settings?.icon} color={settings?.color} strength={settings?.colorStrength} name={display} />
                 <div className="ts-row-text">
                   <div className="ts-row-title">{display}</div>
                   <div className="ts-row-sub">{proj.path}</div>

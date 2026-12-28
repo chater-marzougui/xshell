@@ -36,6 +36,7 @@ test("an entry with only commands survives saving the icon or the folders, an em
   expect(putSettings(all, "a", { commands, icon: "", color: undefined, customName: undefined }).a.commands).toEqual(commands);
   expect(putSettings(all, "a", { commands, folders: undefined }).a.commands).toEqual(commands);
   expect(putSettings(all, "a", { commands: [], folders: [] })).toEqual({});
+  expect(putSettings({}, "a", { colorStrength: 15 })).toEqual({ a: { colorStrength: 15 } });
   expect(putSettings({}, "a", { color: "#fff" })).toEqual({ a: { color: "#fff" } });
 });
 

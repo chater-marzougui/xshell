@@ -699,8 +699,8 @@ export default function App() {
   const handleSaveProjectSettings = useCallback(async (path: string, next: ProjectSettings) => {
     const key = path.toLowerCase();
     const existing = projectIcons[key] || {};
-    // Editor only touches icon, color, customName and background; preserve folders that already exist.
-    const entry: ProjectSettings = { ...existing, icon: next.icon, color: next.color, customName: next.customName, background: next.background };
+    // Editor only touches icon, color, its strength, customName and background; preserve folders that already exist.
+    const entry: ProjectSettings = { ...existing, icon: next.icon, color: next.color, colorStrength: next.colorStrength, customName: next.customName, background: next.background };
     await persistIcons(putSettings(projectIcons, key, entry));
   }, [projectIcons, persistIcons]);
 

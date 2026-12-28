@@ -18,12 +18,13 @@ test("similar paths get colors spread around the wheel", () => {
 });
 
 test("each project of a split group once, tabs without a project not at all", () => {
-  const all = { "c:\\a": { color: "#111111" }, "c:\\b": { color: "#222222" } };
-  expect(lineColors(["C:\\a", undefined, "c:\\B", "c:\\A"], all)).toEqual(["#111111", "#222222"]);
+  const all = { "c:\\a": { color: "#111111", colorStrength: 15 }, "c:\\b": { color: "#222222" } };
+  expect(lineColors(["C:\\a", undefined, "c:\\B", "c:\\A"], all)).toEqual([{ color: "#111111", strength: 15 }, { color: "#222222", strength: undefined }]);
   expect(lineColors([undefined], all)).toEqual([]);
 });
 
 test("an icon's color is softened towards the surface under it", () => {
   expect(iconColor("#ff0000")).toBe("color-mix(in oklab, #ff0000 var(--project-strength), var(--bg-elevated))");
+  expect(iconColor("#ff0000", 15)).toBe("color-mix(in oklab, #ff0000 15%, var(--bg-elevated))");
   expect(iconColor(undefined)).toBeUndefined();
 });
