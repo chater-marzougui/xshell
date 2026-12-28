@@ -21,7 +21,8 @@ import { fileLinkProvider, fileUrlPath } from "../lib/fileLinks";
 import { promptRef } from "../lib/promptRef";
 import { panelShortcut } from "../lib/panelKeys";
 import { withKeys } from "../lib/shortcuts";
-import { createTerminal, onAttention as listenForAttention, openLinkOnModifier } from "../lib/createTerminal";
+import { endText } from "../lib/sessionEnd";
+import { createTerminal, linkClicks, type LinkClicks, onAttention as listenForAttention, openLinkOnModifier } from "../lib/createTerminal";
 import { outputReporter } from "../lib/busyTabs";
 import { keyAction } from "../lib/terminalKeys";
 import { formatPaths } from "../lib/terminalPaths";
@@ -228,6 +229,7 @@ const PANEL_EDGE_RESERVE = 76;
 export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fileExplorerOnStart, terminalBgColor, defaultFontSize, defaultShellId, fullscreenRendering, forceSyncOutput, webglRendering, terminalFontWeight, eagerInit, theme, projectEncodedName, showTerminalHeaderStats, onBranchSwitch, onAttention, onProgramStatus, onOutput }: TerminalTabProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
+  const linksRef = useRef<LinkClicks | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
   const webglAddonRef = useRef<WebglAddon | null>(null);
   const webglRef = useRef<ReturnType<typeof whileVisible> | null>(null);
@@ -429,6 +431,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
       if (path) resolvePaths([path]).then(([found]) => { if (found) openInViewer(found, { keep: true }); }).catch(() => {});
       else invoke("open_url", { url }).catch(() => {});
     };
+    const links = linksRef.current = linkClicks();
     const term = createTerminal({
       theme: paletteFor(theme, terminalBgColor),
       fontFamily: detectMonoFontFamily(),
@@ -441,14 +444,14 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
       scrollback: SCROLLBACK_LINES,
       allowProposedApi: true,
       minimumContrastRatio: 1,
-    }, openUrl);
-    term.registerLinkProvider(fileLinkProvider(term, { resolve: resolvePaths, open: (path, line) => openInViewer(path, { keep: true, line }) }));
+    }, openUrl, links);
+    term.registerLinkProvider(fileLinkProvider(term, { resolve: resolvePaths, open: (path, line) => openInViewer(path, { keep: true, line }), hover: links.hover, leave: links.leave }));
     listenForAttention(term, () => onAttentionRef.current(tabRef.current.id));
     trackProgramStatus(term, state => onProgramStatus(tabRef.current.id, state));
 
     const fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
-    term.loadAddon(new WebLinksAddon(openLinkOnModifier(openUrl)));
+    term.loadAddon(new WebLinksAddon(openLinkOnModifier(openUrl), { hover: links.hover, leave: links.leave }));
 
     // Unicode 11 width tables. xterm defaults to Unicode v6, which gets the cell width of
     // emoji and many wide chars wrong (status-line icons like 📁, box drawing, CJK) — so text
@@ -644,7 +647,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
       };
 
       const onExit = new Channel<number>();
-      onExit.onmessage = () => {
+      onExit.onmessage = (code) => {
         shells.set(id, "ended");
         // Spawn failed before any output (e.g. claude not on PATH) — drop the loader so
         // the error message we're about to write isn't hidden behind it.
@@ -653,10 +656,11 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
           setIsInitializing(false);
         }
         // OSC 133;A (a new prompt) ends any status the program left behind.
-        term.write("\x1b]133;A\x07\r\n\x1b[90m[Session ended]\x1b[0m\r\n");
+        term.write(`\x1b]133;A\x07\r\n\x1b[90m[${endText(code)}]\x1b[0m\r\n`);
       };
 
       const onDataDisposable = term.onData((data) => {
+        if (linksRef.current?.ours(data)) return;
         invoke("write_terminal", { id, data }).catch(() => {});
       });
 

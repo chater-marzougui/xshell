@@ -38,7 +38,7 @@ fn busy(processes: &[(u32, Option<u32>, String)], shell: u32) -> bool {
     !found.is_empty()
 }
 
-fn processes() -> Vec<(u32, Option<u32>, String)> {
+pub fn processes() -> Vec<(u32, Option<u32>, String)> {
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
     let Ok(mut system) = System::new() else { return vec![] };
     system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());

@@ -5,13 +5,14 @@ use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 use tauri::ipc::{Channel, Response};
 use tauri::State;
 
 mod awake;
 mod close_guard;
+mod codex_daemon;
 mod commit;
 mod editors;
 #[cfg(windows)]
@@ -22,6 +23,7 @@ mod leftovers;
 mod live;
 mod notify;
 mod preview;
+mod pty_stream;
 mod remote;
 mod run;
 mod save;
@@ -164,10 +166,11 @@ fn user_prompt_text(json: &serde_json::Value) -> Option<String> {
     let flag = |k: &str| json.get(k).and_then(|v| v.as_bool()).unwrap_or(false);
     if flag("isMeta") || flag("isCompactSummary") { return None; }
     let text = user_text(json)?;
-    let generated = ["<local-command-", "<task-notification>", "<system-reminder>"];
+    let generated = ["<local-command-", "<bash-stdout>", "<bash-stderr>", "<task-notification>", "<system-reminder>"];
     if generated.iter().any(|tag| text.trim_start().starts_with(tag)) { return None; }
     // A slash command is stored as tags; show it the way it was typed.
     let tag = |name: &str| text.split_once(&format!("<{name}>")).and_then(|(_, rest)| rest.split_once(&format!("</{name}>"))).map(|(v, _)| v.trim());
+    if let Some(command) = tag("bash-input").filter(|_| text.trim_start().starts_with("<bash-input>")) { return Some(format!("! {command}")); }
     if text.trim_start().starts_with("<command-") {
         if let Some(command) = tag("command-name") { return Some(format!("{command} {}", tag("command-args").unwrap_or_default()).trim_end().to_string()); }
     }
@@ -1943,11 +1946,6 @@ fn resolve_gitbash_path() -> Option<PathBuf> {
 // byte so a burst ships as one binary chunk; MAX_IDLE is just a wakeup safety net. The pending
 // buffer is capped so a frontend that stalls can't grow it unbounded — on overflow we discard
 // the backlog and inject a hard reset rather than slice a CSI sequence in half.
-const FLUSH_COALESCE: Duration = Duration::from_millis(4);
-const FLUSH_MAX_IDLE: Duration = Duration::from_millis(50);
-const READ_BUF: usize = 16 * 1024;
-const MAX_PENDING: usize = 4 * 1024 * 1024;
-const OVERFLOW_NOTICE: &[u8] = b"\x1bc\x1b[2m[xshell: dropped output due to backpressure]\x1b[0m\r\n";
 
 #[tauri::command]
 fn spawn_terminal(app: tauri::AppHandle, state: State<'_, AppState>, id: String, session_id: Option<String>, cwd: String, cols: u16, rows: u16, shell_mode: Option<String>, shell_command: Option<String>, shell_id: Option<String>, agent: Option<String>, fullscreen_rendering: Option<bool>, force_sync_output: Option<bool>, on_data: Channel<Response>, on_exit: Channel<i32>) -> Result<(), String> {
@@ -2117,6 +2115,7 @@ fn spawn_terminal(app: tauri::AppHandle, state: State<'_, AppState>, id: String,
     // own subprocesses and not save their transcripts.
     for key in ["CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_ENTRYPOINT"] { cmd.env_remove(key); }
     for (key, value) in opencode_status_env(&app) { cmd.env(key, value); }
+    if mode != "raw" && agent_bin == "codex" { codex_daemon::repair(); }
     // Codex runs its commands in a service shared by all its tabs, so they can't be told apart.
     if mode != "raw" && agent_bin == "codex" { cmd.env_remove(leftovers::MARK); } else { cmd.env(leftovers::MARK, leftovers::mark(&app, &id)); }
     // Empty cwd → fall back to the user's home directory (raw shells launched from home view).
@@ -2135,73 +2134,10 @@ fn spawn_terminal(app: tauri::AppHandle, state: State<'_, AppState>, id: String,
         if writer.write_all(&data).and_then(|_| writer.flush()).is_err() { break; }
     });
 
-    // ── PTY → frontend transport ─────────────────────────────────────────
-    // Reader thread does blocking reads of large chunks and appends RAW BYTES to a shared
-    // buffer. A separate flusher coalesces a short window so a burst (e.g. a full TUI repaint)
-    // ships as ONE binary Channel message instead of many JSON events. The frontend feeds the
-    // bytes straight to xterm, which reassembles multibyte/escape sequences across chunk
-    // boundaries — so the renderer only ever sees whole frames (no partial-frame jitter), and
-    // we never split a CSI sequence or a UTF-8 codepoint the way per-4KB from_utf8_lossy did.
-    let pending: Arc<(Mutex<Vec<u8>>, Condvar)> = Arc::new((Mutex::new(Vec::with_capacity(READ_BUF)), Condvar::new()));
-    let done = Arc::new(AtomicBool::new(false));
+    let pid = child.process_id();
+    pty_stream::stream(reader, child, move |chunk| on_data.send(Response::new(chunk)).is_ok(), move |code| { let _ = on_exit.send(code); });
 
-    let pending_r = pending.clone();
-    let done_r = done.clone();
-    std::thread::spawn(move || {
-        let mut reader = BufReader::new(reader);
-        let mut buf = [0u8; READ_BUF];
-        loop {
-            match reader.read(&mut buf) {
-                Ok(0) | Err(_) => break,
-                Ok(n) => {
-                    let (lock, cv) = &*pending_r;
-                    let mut g = lock.lock().unwrap();
-                    // Backpressure: discard the whole backlog (slicing it would corrupt xterm
-                    // mid-escape) and drop a hard reset + notice in its place.
-                    if g.len() + n > MAX_PENDING {
-                        g.clear();
-                        g.extend_from_slice(OVERFLOW_NOTICE);
-                    }
-                    g.extend_from_slice(&buf[..n]);
-                    cv.notify_one();
-                }
-            }
-        }
-        done_r.store(true, Ordering::Release);
-        pending_r.1.notify_one();
-    });
-
-    // Flusher: wait for data, coalesce a burst into one chunk, send as binary. When the reader
-    // has hit EOF and the buffer is fully drained, emit the exit signal — same thread, so the
-    // exit never races ahead of the final output chunk.
-    let pending_f = pending;
-    let done_f = done;
-    std::thread::spawn(move || {
-        let (lock, cv) = &*pending_f;
-        loop {
-            {
-                let mut g = lock.lock().unwrap();
-                while g.is_empty() {
-                    if done_f.load(Ordering::Acquire) {
-                        let _ = on_exit.send(0);
-                        return;
-                    }
-                    let (next, _) = cv.wait_timeout(g, FLUSH_MAX_IDLE).unwrap();
-                    g = next;
-                }
-            }
-            std::thread::sleep(FLUSH_COALESCE);
-            let chunk = std::mem::take(&mut *lock.lock().unwrap());
-            if chunk.is_empty() {
-                continue;
-            }
-            if on_data.send(Response::new(chunk)).is_err() {
-                break;
-            }
-        }
-    });
-
-    state.terminals.lock().unwrap().insert(id, TerminalHandle { input, master: pair.master, pid: child.process_id() });
+    state.terminals.lock().unwrap().insert(id, TerminalHandle { input, master: pair.master, pid });
     Ok(())
 }
 
@@ -3617,6 +3553,12 @@ mod tests {
         let c = "<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>src/a.ts</command-args>";
         assert_eq!(user_prompt_text(&json!({"message": {"content": c}})).as_deref(), Some("/review src/a.ts"));
         assert_eq!(user_prompt_text(&json!({"message": {"content": "<command-name>/clear</command-name>"}})).as_deref(), Some("/clear"));
+    }
+
+    #[test]
+    fn a_shell_command_in_a_chat_is_shown_as_typed() {
+        assert_eq!(user_prompt_text(&json!({"message": {"content": "<bash-input>git status</bash-input>"}})).as_deref(), Some("! git status"));
+        assert_eq!(user_prompt_text(&json!({"message": {"content": "<bash-stdout>ok</bash-stdout><bash-stderr></bash-stderr>"}})), None);
     }
 
     #[test]
