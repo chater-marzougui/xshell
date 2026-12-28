@@ -22,6 +22,8 @@ mod notify;
 mod preview;
 mod remote;
 mod run;
+#[allow(dead_code)] // until save_file is registered
+mod save;
 mod search;
 mod sketch;
 mod ssh;
