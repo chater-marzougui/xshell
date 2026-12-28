@@ -12,16 +12,13 @@ import { ShellIcon } from "./ShellIcon";
 import { AGENT_IDS, AGENTS, AgentIcon, type AgentId } from "../agents";
 import { useTooltip, ttProps } from "./Tooltip";
 import { DetailedSessionInfoWizard } from "./DetailedSessionInfoWizard";
-import { DARK_TERM_BG, LIGHT_TERM_BG } from "./TerminalTab";
+import { useActiveTheme } from "../hooks/useTheme";
+import { TERM_BG_DEFAULTS, isOwnBackground, terminalPalette } from "../lib/themes";
 import type { UpdateInfo, ReleaseEntry } from "../hooks/useUpdateCheck";
 import { useInstaller } from "../hooks/useInstaller";
 import { renderMarkdown } from "../markdown";
 
-export type ThemeMode = "dark" | "light";
-
 interface SettingsViewProps {
-  theme: ThemeMode;
-  onSetTheme: (theme: ThemeMode) => void;
   defaultAgent: "ask" | AgentId;
   onSetDefaultAgent: (agent: "ask" | AgentId) => void;
   gitLazyPolling: boolean;
@@ -187,7 +184,7 @@ export function Section({ title, description, children }: { title: string; descr
   );
 }
 
-export function SettingsView({ theme, onSetTheme, defaultAgent, onSetDefaultAgent, gitLazyPolling, onSetGitLazyPolling, gitChangesTree, onSetGitChangesTree, fileExplorerOnStart, onSetFileExplorerOnStart, contextTreeEnabled, onSetContextTreeEnabled, terminalBgColor, onSetTerminalBgColor, defaultTerminalFontSize, onSetDefaultTerminalFontSize, notifications, checkRemote, onSetCheckRemote, leftoverMode, onSetLeftoverMode, onSetNotifications, alwaysOnTop, onSetAlwaysOnTop, defaultShell, onSetDefaultShell, fullscreenRendering, onSetFullscreenRendering, forceSyncOutput, onSetForceSyncOutput, webglRendering, onSetWebglRendering, terminalFontWeight, onSetTerminalFontWeight, eagerInitTabs, onSetEagerInitTabs, showRateLimitInSidebar, onSetShowRateLimitInSidebar, showSessionRowMetrics, onSetShowSessionRowMetrics, showSessionRowMetricsCodex, onSetShowSessionRowMetricsCodex, showSessionRowMetricsOpencode, onSetShowSessionRowMetricsOpencode, showRateLimitInSidebarCodex, onSetShowRateLimitInSidebarCodex, showTerminalHeaderStats, onSetShowTerminalHeaderStats, showProjectStatsChart, onSetShowProjectStatsChart, onSetShortcuts, keepAwake, onSetKeepAwake, askBeforeClosing, onSetAskBeforeClosing, taskbarBadge, onSetTaskbarBadge, updateInfo }: SettingsViewProps) {
+export function SettingsView({ defaultAgent, onSetDefaultAgent, gitLazyPolling, onSetGitLazyPolling, gitChangesTree, onSetGitChangesTree, fileExplorerOnStart, onSetFileExplorerOnStart, contextTreeEnabled, onSetContextTreeEnabled, terminalBgColor, onSetTerminalBgColor, defaultTerminalFontSize, onSetDefaultTerminalFontSize, notifications, checkRemote, onSetCheckRemote, leftoverMode, onSetLeftoverMode, onSetNotifications, alwaysOnTop, onSetAlwaysOnTop, defaultShell, onSetDefaultShell, fullscreenRendering, onSetFullscreenRendering, forceSyncOutput, onSetForceSyncOutput, webglRendering, onSetWebglRendering, terminalFontWeight, onSetTerminalFontWeight, eagerInitTabs, onSetEagerInitTabs, showRateLimitInSidebar, onSetShowRateLimitInSidebar, showSessionRowMetrics, onSetShowSessionRowMetrics, showSessionRowMetricsCodex, onSetShowSessionRowMetricsCodex, showSessionRowMetricsOpencode, onSetShowSessionRowMetricsOpencode, showRateLimitInSidebarCodex, onSetShowRateLimitInSidebarCodex, showTerminalHeaderStats, onSetShowTerminalHeaderStats, showProjectStatsChart, onSetShowProjectStatsChart, onSetShortcuts, keepAwake, onSetKeepAwake, askBeforeClosing, onSetAskBeforeClosing, taskbarBadge, onSetTaskbarBadge, updateInfo }: SettingsViewProps) {
   const [active, setActive] = useState<Category>("appearance");
   const [wizardOpen, setWizardOpen] = useState(false);
   // Has the user run the wizard? Drives the disabled-state of the rate-limit + session-row
@@ -205,6 +202,10 @@ export function SettingsView({ theme, onSetTheme, defaultAgent, onSetDefaultAgen
   const installer = useInstaller(updateInfo.update);
   const shells = getAvailableShells();
   const { tt, Tooltip } = useTooltip();
+  const look = useActiveTheme();
+  // Without a color of the user's own, the terminals have the theme's.
+  const ownBg = isOwnBackground(terminalBgColor);
+  const shownBg = ownBg ? terminalBgColor : terminalPalette(look.theme, look.accent).background!;
 
   useEffect(() => {
     let cancelled = false;
@@ -249,15 +250,6 @@ export function SettingsView({ theme, onSetTheme, defaultAgent, onSetDefaultAgen
         <div className="settings-body">
           {active === "appearance" && (
             <>
-              <Section title="Theme" description="Color palette for the app shell. Terminals keep their own background setting.">
-                <SettingRow title="Color theme" description="Dark uses the warm near-black canvas; Light uses a warm parchment palette.">
-                  <select className="settings-select" value={theme} onChange={(e) => onSetTheme(e.target.value as ThemeMode)}>
-                    <option value="dark">Dark</option>
-                    <option value="light">Light</option>
-                  </select>
-                </SettingRow>
-              </Section>
-
               <ThemeSettings />
               <FontSettings />
               <AnimationSettings />
@@ -385,12 +377,12 @@ export function SettingsView({ theme, onSetTheme, defaultAgent, onSetDefaultAgen
           {active === "terminal" && (
             <>
               <Section title="Appearance" description="How terminal tabs look.">
-                <SettingRow title="Background color" description="Override the terminal background. Reset returns it to the current app theme's default — terminals without a custom color follow the app theme automatically.">
+                <SettingRow title="Background color" description="Override the terminal background. Reset goes back to the theme's own, which terminals without a color of their own follow.">
                   <div className="settings-color-row">
-                    <input type="color" className="settings-color-input" value={terminalBgColor} onChange={(e) => onSetTerminalBgColor(e.target.value)} />
-                    <span className="settings-color-hex">{terminalBgColor}</span>
-                    {terminalBgColor.toLowerCase() !== DARK_TERM_BG && terminalBgColor.toLowerCase() !== LIGHT_TERM_BG && (
-                      <button className="settings-reset-btn" onClick={() => onSetTerminalBgColor(theme === "light" ? LIGHT_TERM_BG : DARK_TERM_BG)} {...ttProps(tt, "Reset to theme default")}><RotateCcw size={11} /> Reset</button>
+                    <input type="color" className="settings-color-input" aria-label="Terminal background color" value={shownBg} onChange={(e) => onSetTerminalBgColor(e.target.value)} />
+                    <span className="settings-color-hex">{shownBg}</span>
+                    {ownBg && (
+                      <button className="settings-reset-btn" onClick={() => onSetTerminalBgColor(TERM_BG_DEFAULTS[0])} {...ttProps(tt, "Reset to theme default")}><RotateCcw size={11} /> Reset</button>
                     )}
                   </div>
                 </SettingRow>

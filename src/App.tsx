@@ -34,8 +34,8 @@ import { loadAppearance } from "./lib/appearance";
 import { TabSwitcher } from "./components/TabSwitcher";
 import { HomeView } from "./components/HomeView";
 import { TerminalTab } from "./components/TerminalTab";
-import { SettingsView, type ThemeMode } from "./components/SettingsView";
-import { DARK_TERM_BG, LIGHT_TERM_BG } from "./components/TerminalTab";
+import { SettingsView } from "./components/SettingsView";
+import { useApplyTheme } from "./hooks/useTheme";
 import { ProjectEditorDialog } from "./components/ProjectEditorDialog";
 import { ProjectPicker } from "./components/ProjectPicker";
 import { AgentPickerDialog } from "./components/AgentPickerDialog";
@@ -184,7 +184,7 @@ export default function App() {
   // Cost vs Tokens for the per-project stats panel. Global, not per-project — reflects what
   // the user cares about generally, not a trait of any one project.
   const [projectStatsView, setProjectStatsView] = useState<'cost' | 'tokens'>('cost');
-  const [theme, setTheme] = useState<ThemeMode>("dark");
+  const theme = useApplyTheme(); // "dark" or "light"
   const [showProjectPicker, setShowProjectPicker] = useState(false);
   const [editingProjectPath, setEditingProjectPath] = useState<string | null>(null);
   // Which agent CLIs exist on this machine — gates every agent-choice surface (plus
@@ -239,7 +239,7 @@ export default function App() {
       try {
         await loadAppearance();
         const store = await load("settings.json", { defaults: {}, autoSave: true });
-        const [paths, icons, savedTabs, savedGroups, gitLazy, bgColor, aot, shell, ctxEnabled, defFont, gitTree, fileExpOnStart, storedLayout, rlSidebar, rowMetrics, storedTheme, fsRender, termHeaderStats, projectStatsChart, statsView, syncOut, eagerInit, webgl, fontWeight, defAgent, rowMetricsCodex, rlSidebarCodex, rowMetricsOpencode, notify, leftover, remoteCheck, shortcuts, awake, askClose, badge] = await Promise.all([
+        const [paths, icons, savedTabs, savedGroups, gitLazy, bgColor, aot, shell, ctxEnabled, defFont, gitTree, fileExpOnStart, storedLayout, rlSidebar, rowMetrics, fsRender, termHeaderStats, projectStatsChart, statsView, syncOut, eagerInit, webgl, fontWeight, defAgent, rowMetricsCodex, rlSidebarCodex, rowMetricsOpencode, notify, leftover, remoteCheck, shortcuts, awake, askClose, badge] = await Promise.all([
           store.get<string[]>("project_paths"),
           store.get<Record<string, ProjectSettings>>("project_icons"),
           store.get<Tab[]>("open_tabs"),
@@ -255,7 +255,6 @@ export default function App() {
           store.get<SidebarItem[]>("sidebar_layout"),
           store.get<boolean>("rate_limit_in_sidebar"),
           store.get<boolean>("session_row_metrics"),
-          store.get<ThemeMode>("theme"),
           store.get<boolean>("fullscreen_rendering_enabled"),
           store.get<boolean>("terminal_header_stats"),
           store.get<boolean>("project_stats_chart"),
@@ -314,7 +313,6 @@ export default function App() {
         if (typeof fontWeight === "number" && fontWeight >= 100 && fontWeight <= 700) setTerminalFontWeight(fontWeight);
         if (typeof termHeaderStats === "boolean") setShowTerminalHeaderStats(termHeaderStats);
         if (typeof projectStatsChart === "boolean") setShowProjectStatsChart(projectStatsChart);
-        if (storedTheme === "light" || storedTheme === "dark") setTheme(storedTheme);
         if (statsView === "cost" || statsView === "tokens") setProjectStatsView(statsView);
         if (defAgent === "ask" || (typeof defAgent === "string" && (AGENT_IDS as string[]).includes(defAgent))) setDefaultAgent(defAgent as "ask" | AgentId);
         if (typeof rowMetricsCodex === "boolean") setShowSessionRowMetricsCodex(rowMetricsCodex);
@@ -643,36 +641,10 @@ export default function App() {
     try { const store = await load("settings.json", { defaults: {}, autoSave: true }); await store.set("terminal_font_weight", weight); } catch (_) {}
   }, []);
 
-  // Apply synchronously alongside the React state change so the next paint already has
-  // the new tokens — avoids a flash and any useEffect-timing oddities in the WebView.
-  const persistTheme = useCallback(async (next: ThemeMode) => {
-    setTheme(next);
-    document.documentElement.dataset.theme = next;
-    try { const store = await load("settings.json", { defaults: {}, autoSave: true }); await store.set("theme", next); } catch (_) {}
-  }, []);
-
   const persistDefaultAgent = useCallback(async (next: "ask" | AgentId) => {
     setDefaultAgent(next);
     try { const store = await load("settings.json", { defaults: {}, autoSave: true }); await store.set("default_agent", next); } catch (_) {}
   }, []);
-
-  // Safety net: keep the attribute in sync with state on every change (covers the initial
-  // restore from settings.json, where setTheme is called outside persistTheme).
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-  }, [theme]);
-
-  // When the theme flips, slide the terminal bg setting from the previous theme's default
-  // to the new theme's default — so the Settings color picker shows the right shade and
-  // the saved value matches what's actually rendered. Custom colors stay put. Also fires
-  // on first load: if the user originally saved #1c1c1b in dark and then picked Light,
-  // this normalizes them to #faf9f5 once the stored theme is restored.
-  useEffect(() => {
-    const newDefault = theme === "light" ? LIGHT_TERM_BG : DARK_TERM_BG;
-    const oldDefault = theme === "light" ? DARK_TERM_BG : LIGHT_TERM_BG;
-    if (terminalBgColor.toLowerCase() === oldDefault) persistTerminalBgColor(newDefault);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [theme]);
 
   // Called by TerminalTab when a branched session is detected. Updates only the tab's
   // metadata — the PTY is already attached to the new sessionId's JSONL, so nothing else
@@ -1302,7 +1274,7 @@ export default function App() {
       <div className="main-content">
         {/* Settings view — hidden unless activeTabId === 'settings' */}
         <div style={{ display: showSettings ? "flex" : "none", flex: 1, overflow: "hidden" }}>
-          <SettingsView theme={theme} onSetTheme={persistTheme} defaultAgent={defaultAgent} onSetDefaultAgent={persistDefaultAgent} gitLazyPolling={gitLazyPolling} onSetGitLazyPolling={persistGitLazyPolling} gitChangesTree={gitChangesTree} onSetGitChangesTree={persistGitChangesTree} fileExplorerOnStart={fileExplorerOnStart} onSetFileExplorerOnStart={persistFileExplorerOnStart} contextTreeEnabled={contextTreeEnabled} onSetContextTreeEnabled={persistContextTreeEnabled} terminalBgColor={terminalBgColor} onSetTerminalBgColor={persistTerminalBgColor} defaultTerminalFontSize={defaultTerminalFontSize} onSetDefaultTerminalFontSize={persistDefaultTerminalFontSize} notifications={notifications} onSetNotifications={persistNotifications} checkRemote={checkRemote} onSetCheckRemote={persistCheckRemote} leftoverMode={leftoverMode} onSetLeftoverMode={persistLeftoverMode} alwaysOnTop={alwaysOnTop} onSetAlwaysOnTop={persistAlwaysOnTop} defaultShell={defaultShell} onSetDefaultShell={persistDefaultShell} fullscreenRendering={fullscreenRendering} onSetFullscreenRendering={persistFullscreenRendering} forceSyncOutput={forceSyncOutput} onSetForceSyncOutput={persistForceSyncOutput} webglRendering={webglRendering} onSetWebglRendering={persistWebglRendering} terminalFontWeight={terminalFontWeight} onSetTerminalFontWeight={persistTerminalFontWeight} eagerInitTabs={eagerInitTabs} onSetEagerInitTabs={persistEagerInitTabs} showRateLimitInSidebar={showRateLimitInSidebar} onSetShowRateLimitInSidebar={persistShowRateLimitInSidebar} showSessionRowMetrics={showSessionRowMetrics} onSetShowSessionRowMetrics={persistShowSessionRowMetrics} showSessionRowMetricsCodex={showSessionRowMetricsCodex} onSetShowSessionRowMetricsCodex={persistShowSessionRowMetricsCodex} showSessionRowMetricsOpencode={showSessionRowMetricsOpencode} onSetShowSessionRowMetricsOpencode={persistShowSessionRowMetricsOpencode} showRateLimitInSidebarCodex={showRateLimitInSidebarCodex} onSetShowRateLimitInSidebarCodex={persistShowRateLimitInSidebarCodex} showTerminalHeaderStats={showTerminalHeaderStats} onSetShowTerminalHeaderStats={persistShowTerminalHeaderStats} showProjectStatsChart={showProjectStatsChart} onSetShowProjectStatsChart={persistShowProjectStatsChart} onSetShortcuts={persistShortcuts} keepAwake={keepAwake} onSetKeepAwake={persistKeepAwake} askBeforeClosing={askBeforeClosing} onSetAskBeforeClosing={persistAskBeforeClosing} taskbarBadge={taskbarBadge} onSetTaskbarBadge={persistTaskbarBadge} updateInfo={updateInfo} />
+          <SettingsView defaultAgent={defaultAgent} onSetDefaultAgent={persistDefaultAgent} gitLazyPolling={gitLazyPolling} onSetGitLazyPolling={persistGitLazyPolling} gitChangesTree={gitChangesTree} onSetGitChangesTree={persistGitChangesTree} fileExplorerOnStart={fileExplorerOnStart} onSetFileExplorerOnStart={persistFileExplorerOnStart} contextTreeEnabled={contextTreeEnabled} onSetContextTreeEnabled={persistContextTreeEnabled} terminalBgColor={terminalBgColor} onSetTerminalBgColor={persistTerminalBgColor} defaultTerminalFontSize={defaultTerminalFontSize} onSetDefaultTerminalFontSize={persistDefaultTerminalFontSize} notifications={notifications} onSetNotifications={persistNotifications} checkRemote={checkRemote} onSetCheckRemote={persistCheckRemote} leftoverMode={leftoverMode} onSetLeftoverMode={persistLeftoverMode} alwaysOnTop={alwaysOnTop} onSetAlwaysOnTop={persistAlwaysOnTop} defaultShell={defaultShell} onSetDefaultShell={persistDefaultShell} fullscreenRendering={fullscreenRendering} onSetFullscreenRendering={persistFullscreenRendering} forceSyncOutput={forceSyncOutput} onSetForceSyncOutput={persistForceSyncOutput} webglRendering={webglRendering} onSetWebglRendering={persistWebglRendering} terminalFontWeight={terminalFontWeight} onSetTerminalFontWeight={persistTerminalFontWeight} eagerInitTabs={eagerInitTabs} onSetEagerInitTabs={persistEagerInitTabs} showRateLimitInSidebar={showRateLimitInSidebar} onSetShowRateLimitInSidebar={persistShowRateLimitInSidebar} showSessionRowMetrics={showSessionRowMetrics} onSetShowSessionRowMetrics={persistShowSessionRowMetrics} showSessionRowMetricsCodex={showSessionRowMetricsCodex} onSetShowSessionRowMetricsCodex={persistShowSessionRowMetricsCodex} showSessionRowMetricsOpencode={showSessionRowMetricsOpencode} onSetShowSessionRowMetricsOpencode={persistShowSessionRowMetricsOpencode} showRateLimitInSidebarCodex={showRateLimitInSidebarCodex} onSetShowRateLimitInSidebarCodex={persistShowRateLimitInSidebarCodex} showTerminalHeaderStats={showTerminalHeaderStats} onSetShowTerminalHeaderStats={persistShowTerminalHeaderStats} showProjectStatsChart={showProjectStatsChart} onSetShowProjectStatsChart={persistShowProjectStatsChart} onSetShortcuts={persistShortcuts} keepAwake={keepAwake} onSetKeepAwake={persistKeepAwake} askBeforeClosing={askBeforeClosing} onSetAskBeforeClosing={persistAskBeforeClosing} taskbarBadge={taskbarBadge} onSetTaskbarBadge={persistTaskbarBadge} updateInfo={updateInfo} />
         </div>
         {/* Home view — hidden when a terminal tab is active */}
         <div style={{ display: showHome ? "flex" : "none", flex: 1, overflow: "hidden" }}>

@@ -2,11 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import type { Terminal } from "@xterm/xterm";
 import { SearchAddon, type ISearchOptions } from "@xterm/addon-search";
 import { ArrowDown, ArrowUp, CaseSensitive, Regex, Search, X } from "lucide-react";
-
-const DECORATIONS = {
-  matchBackground: "#5c4a1e", matchOverviewRuler: "#e0af68",
-  activeMatchBackground: "#c96442", activeMatchColorOverviewRuler: "#c96442",
-};
+import { useActiveTheme } from "../hooks/useTheme";
+import { findColors } from "../lib/themes";
 
 // Find in the output of one terminal, scrollback included.
 export function TerminalFind({ terminal, focusSeq, onClose }: { terminal: Terminal; focusSeq: number; onClose: () => void }) {
@@ -27,13 +24,14 @@ export function TerminalFind({ terminal, focusSeq, onClose }: { terminal: Termin
   useEffect(() => { input.current?.focus(); input.current?.select(); }, [focusSeq]);
 
   const badPattern = regex && (() => { try { new RegExp(query); return false; } catch { return true; } })();
-  const options: ISearchOptions = { caseSensitive, regex, decorations: DECORATIONS };
+  const { theme, accent } = useActiveTheme();
+  const options: ISearchOptions = { caseSensitive, regex, decorations: findColors(theme, accent) };
   useEffect(() => {
     if (!addon) return;
     if (!query || badPattern) { addon.clearDecorations(); setResult({ index: -1, count: 0 }); return; }
     // The newest output is what people look for first.
     addon.findPrevious(query, { ...options, incremental: true });
-  }, [addon, query, caseSensitive, regex]);
+  }, [addon, query, caseSensitive, regex, theme, accent]);
 
   const step = (back: boolean) => {
     if (!addon || !query || badPattern) return;

@@ -19,7 +19,7 @@ vi.mock("./hooks/useLeftovers", () => ({ useLeftovers: () => ({}) }));
 vi.mock("./hooks/useRemoteNews", () => ({ useRemoteNews: () => ({ news: [], declined: [], decline: () => {} }) }));
 vi.mock("./components/Leftovers", () => ({ LeftoverButton: () => null, LeftoverQuestion: () => null }));
 vi.mock("./components/TabBar", () => ({ TabBar: (p: any) => { shown.bar = p; return null; } }));
-vi.mock("./components/TerminalTab", () => ({ TerminalTab: () => null, DARK_TERM_BG: "#1c1c1b", LIGHT_TERM_BG: "#faf9f5" }));
+vi.mock("./components/TerminalTab", () => ({ TerminalTab: () => null }));
 vi.mock("./components/Sidebar", () => ({ Sidebar: () => null }));
 vi.mock("./components/HomeView", () => ({ HomeView: () => null }));
 vi.mock("./components/SettingsView", () => ({ SettingsView: () => null }));
@@ -155,4 +155,14 @@ test("keys that Rust saw in a preview are pressed in the page", async () => {
   shown.events["frame-key"]({ payload: { vk: 0x4b, char: "k", ctrl: true, shift: false, alt: false, meta: false, repeat: false } });
   window.removeEventListener("keydown", heard);
   expect(heard.mock.results.map(r => r.value)).toEqual(["k"]);
+});
+
+test("the theme from before there were more themes is on <html>, and the terminal background stays", async () => {
+  await act(async () => root.unmount());
+  shown.settings = { theme: "light", terminal_bg_color: "#1c1c1b" };
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  await act(async () => root.render(<App />));
+  await settle();
+  expect(document.documentElement.dataset.theme).toBe("light");
+  expect(document.documentElement.style.getPropertyValue("--bg-surface")).toBe("#faf9f5");
 });

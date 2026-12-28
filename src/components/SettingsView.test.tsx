@@ -3,6 +3,9 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test, vi } from "vitest";
 import { SettingsView } from "./SettingsView";
+import { setAppearance } from "../lib/appearance";
+
+vi.mock("@tauri-apps/plugin-store", () => ({ load: async () => ({ get: async () => undefined, set: async () => {} }) }));
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(() => Promise.resolve({ stats_dir_present: false, stats_session_count: 0 })), Channel: class {} }));
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -53,4 +56,26 @@ test.each([
     act(() => box.click());
     expect(change).toHaveBeenCalledWith(false);
   }
+});
+
+test("the terminal background follows the theme until one is picked", async () => {
+  setAppearance({ themeId: "nord" });
+  const set = vi.fn();
+  const open = async (terminalBgColor: string) => {
+    const host = document.body.appendChild(document.createElement("div"));
+    await act(async () => createRoot(host).render(<SettingsView {...{ terminalBgColor, onSetTerminalBgColor: set, updateInfo: {} } as any} />));
+    act(() => { [...host.querySelectorAll<HTMLElement>(".settings-nav-item")].find(e => e.textContent === "Terminal")!.click(); });
+    return rowNamed(host, "Background color");
+  };
+  // A stored default, whichever of the two, means none was picked.
+  for (const stored of ["#1c1c1b", "#faf9f5"]) {
+    const row = await open(stored);
+    expect(row.querySelector("input")!.value).toBe("#2e3440");
+    expect(row.querySelector("button")).toBeNull();
+  }
+  const row = await open("#002b36");
+  expect(row.querySelector("input")!.value).toBe("#002b36");
+  act(() => row.querySelector("button")!.click());
+  expect(set).toHaveBeenCalledWith("#1c1c1b");
+  setAppearance({ themeId: "dark" });
 });
