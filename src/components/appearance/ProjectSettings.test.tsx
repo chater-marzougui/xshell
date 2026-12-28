@@ -21,3 +21,14 @@ test("the project color on tabs can be turned off", () => {
   expect(getAppearance().projectLine).toBe(false);
   expect(box.checked).toBe(false);
 });
+
+test("the strength of project colors is a slider, soft at first, and holds everywhere at once", () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  act(() => createRoot(host).render(<ProjectSettings />));
+  const shown = () => document.documentElement.style.getPropertyValue("--project-strength");
+  const slider = host.querySelector<HTMLInputElement>('input[aria-label="Strength of project colors"]')!;
+  expect([slider.value, shown()]).toEqual(["40", "40%"]);
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(slider, "75");
+  act(() => { slider.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect([getAppearance().projectStrength, shown()]).toEqual([75, "75%"]);
+});

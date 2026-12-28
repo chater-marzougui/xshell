@@ -15,7 +15,7 @@ import { QuickActionsDialog } from "./QuickActionsDialog";
 import { ClaudeChatIcon } from "./ClaudeChatIcon";
 import { useProjectImage } from "../hooks/useProjectImage";
 import { useAppearance } from "../lib/appearance";
-import { lineColors } from "../lib/projectColor";
+import { iconColor, lineColors } from "../lib/projectColor";
 import { groupStatus, type TabStatus } from "../lib/tabStatus";
 import { WorkingSprite } from "./WorkingSprite";
 import { tabLabels } from "../lib/tabNames";
@@ -71,7 +71,7 @@ export function TabProjectIcon({ iconValue, color, name, linked }: { iconValue?:
   const imgSrc = useProjectImage(iconValue);
   const cls = `tab-project-icon ${linked ? "tab-project-icon-linked" : ""}`;
   if (imgSrc) return <div className={cls}><img src={imgSrc} className="tab-project-img" alt="" /></div>;
-  return <div className={cls} style={color ? { background: color } : undefined}>{iconValue || tabInitials(name)}</div>;
+  return <div className={cls} style={{ background: iconColor(color) }}>{iconValue || tabInitials(name)}</div>;
 }
 
 // A line in the color of each project in the tab, so tabs of one project are easy to spot.

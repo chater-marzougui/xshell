@@ -18,11 +18,12 @@ export interface Appearance {
   animationSpeed: number; // 1 = as drawn
   customAnimations: CustomAnimation[];
   projectLine: boolean; // project color on tabs
+  projectStrength: number; // of project colors, in percent
 }
 
 export const DEFAULTS: Appearance = {
   themeId: "dark", followSystem: false, lightThemeId: "light", darkThemeId: "dark", accent: null, customThemes: [],
-  font: null, animationsOff: [], animationSpeed: 1, customAnimations: [], projectLine: true,
+  font: null, animationsOff: [], animationSpeed: 1, customAnimations: [], projectLine: true, projectStrength: 40,
 };
 
 let current = DEFAULTS;

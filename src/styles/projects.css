@@ -12,4 +12,7 @@
 
 /* The project's color at the top edge of its tabs; a split group shows its projects side by side. */
 .tab-project-line { position: absolute; top: 0; left: 8px; right: 8px; z-index: 1; display: flex; gap: 2px; height: 2px; pointer-events: none; }
-.tab-project-line > span { flex: 1; border-radius: 1px; background: var(--project-color); }
+.tab-project-line > span { flex: 1; border-radius: 1px; background: color-mix(in oklab, var(--project-color) var(--project-strength), transparent); }
+
+.project-strength { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-muted); }
+.project-strength input { width: 140px; accent-color: var(--accent-terracotta); }

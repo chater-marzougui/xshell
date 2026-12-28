@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { Plus, Folder as FolderIcon } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
+import { iconColor } from "../lib/projectColor";
 import { useProjectImage } from "../hooks/useProjectImage";
 import { FolderEditorDialog } from "./FolderEditorDialog";
 import { RateLimitIndicator } from "./RateLimitIndicator";
@@ -39,7 +40,7 @@ function ProjectSidebarIcon({ iconValue, color, name, highlighted, mini }: { ico
   const imgSrc = useProjectImage(iconValue);
   if (imgSrc) return <div className={`ds-icon ds-project ${mini ? "ds-icon-mini" : ""}`}><img src={imgSrc} className="ds-project-img" alt="" /></div>;
   // Custom color wins — selection uses terracotta only when the project has no custom color set.
-  const bg = color || (highlighted ? "var(--accent-terracotta)" : undefined);
+  const bg = iconColor(color) || (highlighted ? "var(--accent-terracotta)" : undefined);
   return <div className={`ds-icon ds-project ${mini ? "ds-icon-mini" : ""}`} style={{ background: bg }}>{iconValue || getInitials(name)}</div>;
 }
 

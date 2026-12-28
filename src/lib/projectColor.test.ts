@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { lineColors, projectColor } from "./projectColor";
+import { iconColor, lineColors, projectColor } from "./projectColor";
 
 test("the same project has the same color, however its path is written", () => {
   expect(projectColor("C:\\Work\\shop")).toBe(projectColor("c:\\work\\SHOP"));
@@ -21,4 +21,9 @@ test("each project of a split group once, tabs without a project not at all", ()
   const all = { "c:\\a": { color: "#111111" }, "c:\\b": { color: "#222222" } };
   expect(lineColors(["C:\\a", undefined, "c:\\B", "c:\\A"], all)).toEqual(["#111111", "#222222"]);
   expect(lineColors([undefined], all)).toEqual([]);
+});
+
+test("an icon's color is softened towards the surface under it", () => {
+  expect(iconColor("#ff0000")).toBe("color-mix(in oklab, #ff0000 var(--project-strength), var(--bg-elevated))");
+  expect(iconColor(undefined)).toBeUndefined();
 });

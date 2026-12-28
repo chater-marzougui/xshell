@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useMemo } from "react";
 import { X, Image as ImageIcon } from "lucide-react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { iconColor } from "../lib/projectColor";
 import { useProjectImage } from "../hooks/useProjectImage";
 import { ColorPicker } from "./ColorPicker";
 import { PICTURE_TYPES, STRENGTH, strengthOf, usePicture } from "./ProjectBackground";
@@ -29,7 +30,7 @@ function deriveInitials(name: string): string {
 
 function IconPreview({ mode, letters, emoji, imagePath, name, color, size = 56 }: { mode: IconMode; letters: string; emoji: string; imagePath: string; name: string; color?: string; size?: number }) {
   const imgSrc = useProjectImage(mode === "image" && imagePath ? `img:${imagePath}` : undefined);
-  const bg = color || "var(--accent-terracotta)";
+  const bg = iconColor(color) || "var(--accent-terracotta)";
   if (mode === "image" && imgSrc) {
     return <img src={imgSrc} style={{ width: size, height: size, borderRadius: 14, objectFit: "cover" }} alt="" />;
   }
