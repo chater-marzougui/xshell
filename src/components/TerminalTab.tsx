@@ -19,6 +19,7 @@ import { promptRef } from "../lib/promptRef";
 import { panelShortcut } from "../lib/panelKeys";
 import { withKeys } from "../lib/shortcuts";
 import { createTerminal, onAttention as listenForAttention, openLinkOnModifier } from "../lib/createTerminal";
+import { outputReporter } from "../lib/busyTabs";
 import { keyAction } from "../lib/terminalKeys";
 import { formatPaths } from "../lib/terminalPaths";
 import { DROP_PATHS_EVENT } from "../lib/pathDrag";
@@ -175,6 +176,8 @@ interface TerminalTabProps {
   // The program in this terminal rang the bell or sent a notification.
   onAttention: (tabId: string) => void;
   onProgramStatus: (tabId: string, state: LiveState | undefined) => void;
+  // A Cursor or Antigravity tab printed something.
+  onOutput: (tabId: string) => void;
 }
 
 // Compact USD formatter for the header strip — keeps the value tight on narrow terminals
@@ -216,7 +219,7 @@ const MIN_TERMINAL = 200; // left for the terminal while the viewer is open; mat
 // panel is dragged to its widest, so it can cover almost the whole terminal but stay grabbable.
 const PANEL_EDGE_RESERVE = 76;
 
-export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fileExplorerOnStart, terminalBgColor, defaultFontSize, defaultShellId, fullscreenRendering, forceSyncOutput, webglRendering, terminalFontWeight, eagerInit, theme, projectEncodedName, showTerminalHeaderStats, onBranchSwitch, onAttention, onProgramStatus }: TerminalTabProps) {
+export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fileExplorerOnStart, terminalBgColor, defaultFontSize, defaultShellId, fullscreenRendering, forceSyncOutput, webglRendering, terminalFontWeight, eagerInit, theme, projectEncodedName, showTerminalHeaderStats, onBranchSwitch, onAttention, onProgramStatus, onOutput }: TerminalTabProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
@@ -227,6 +230,9 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
   tabRef.current = tab;
   const onAttentionRef = useRef(onAttention);
   onAttentionRef.current = onAttention;
+  const onOutputRef = useRef(onOutput);
+  onOutputRef.current = onOutput;
+  const outputRef = useRef(outputReporter());
   // Loading state: true from spawn until the PTY emits its first byte. That window covers
   // Node.js boot + claude TUI first paint — the "blank screen" the user sees before claude
   // is ready. Universal: works for fresh, --resume, and raw shells.
@@ -621,6 +627,7 @@ export function TerminalTab({ tab, isActive, gitLazyPolling, gitChangesTree, fil
           setIsInitializing(false);
         }
         term.write(new Uint8Array(buf));
+        outputRef.current(tabRef.current, onOutputRef.current);
       };
 
       const onExit = new Channel<number>();

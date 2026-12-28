@@ -1,0 +1,36 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, test, vi } from "vitest";
+import { SettingsView } from "./SettingsView";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(() => Promise.resolve({ stats_dir_present: false, stats_session_count: 0 })), Channel: class {} }));
+(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+
+async function behavior(userAgent: string, onSetKeepAwake = vi.fn()) {
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent);
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const props: any = { theme: "dark", terminalBgColor: "#000000", updateInfo: {}, keepAwake: true, onSetKeepAwake };
+  await act(async () => root.render(<SettingsView {...props} />));
+  act(() => { [...host.querySelectorAll<HTMLElement>(".settings-nav-item")].find(e => e.textContent === "Behavior")!.click(); });
+  return host;
+}
+
+test("the keep-awake setting is under While agents work, on Windows", async () => {
+  const change = vi.fn();
+  const host = await behavior("Mozilla/5.0 (Windows NT 10.0; Win64; x64)", change);
+  const row = [...host.querySelectorAll(".settings-row")].find(r => r.querySelector(".settings-row-title")?.textContent === "Keep the PC awake")!;
+  expect(row.closest(".settings-section")!.querySelector(".settings-section-title")!.textContent).toBe("While agents work");
+  expect(row.querySelector(".settings-row-desc")!.textContent).toBe("Windows doesn't go to sleep until the agents finish. The screen can still turn off.");
+  const box = row.querySelector("input")!;
+  expect(box.checked).toBe(true);
+  expect(box.getAttribute("aria-label")).toBe("Keep the PC awake");
+  act(() => box.click());
+  expect(change).toHaveBeenCalledWith(false);
+});
+
+test("the keep-awake setting is not shown elsewhere", async () => {
+  const host = await behavior("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)");
+  expect(host.textContent).not.toContain("Keep the PC awake");
+});

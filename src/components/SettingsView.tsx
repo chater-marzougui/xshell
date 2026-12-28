@@ -4,7 +4,7 @@ import { ShortcutSettings } from "./ShortcutSettings";
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Paintbrush, Terminal as TerminalIcon, Settings as SettingsIcon, RotateCcw, Sparkles, Info, ExternalLink, RefreshCw, CheckCircle2, ChevronRight, Download, AlertTriangle, Loader2, Bot, Keyboard } from "lucide-react";
-import { getAvailableShells } from "../shells";
+import { detectPlatform, getAvailableShells } from "../shells";
 import { ShellIcon } from "./ShellIcon";
 import { AGENT_IDS, AGENTS, AgentIcon, type AgentId } from "../agents";
 import { useTooltip, ttProps } from "./Tooltip";
@@ -68,6 +68,8 @@ interface SettingsViewProps {
   showProjectStatsChart: boolean;
   onSetShowProjectStatsChart: (enabled: boolean) => void;
   onSetShortcuts: (custom: CustomShortcuts) => void;
+  keepAwake: boolean;
+  onSetKeepAwake: (enabled: boolean) => void;
   updateInfo: UpdateInfo;
 }
 
@@ -143,10 +145,10 @@ function ChangelogRow({ entry, currentVersion }: { entry: ReleaseEntry; currentV
   );
 }
 
-function Toggle({ checked, onChange, disabled }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+function Toggle({ checked, onChange, disabled, label }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; label?: string }) {
   return (
     <label className={`settings-toggle ${disabled ? "settings-toggle-disabled" : ""}`}>
-      <input type="checkbox" checked={checked && !disabled} onChange={(e) => onChange(e.target.checked)} disabled={disabled} />
+      <input type="checkbox" aria-label={label} checked={checked && !disabled} onChange={(e) => onChange(e.target.checked)} disabled={disabled} />
       <span className="settings-toggle-slider" />
     </label>
   );
@@ -178,7 +180,7 @@ function Section({ title, description, children }: { title: string; description?
   );
 }
 
-export function SettingsView({ theme, onSetTheme, defaultAgent, onSetDefaultAgent, gitLazyPolling, onSetGitLazyPolling, gitChangesTree, onSetGitChangesTree, fileExplorerOnStart, onSetFileExplorerOnStart, contextTreeEnabled, onSetContextTreeEnabled, terminalBgColor, onSetTerminalBgColor, defaultTerminalFontSize, onSetDefaultTerminalFontSize, notifications, checkRemote, onSetCheckRemote, leftoverMode, onSetLeftoverMode, onSetNotifications, alwaysOnTop, onSetAlwaysOnTop, defaultShell, onSetDefaultShell, fullscreenRendering, onSetFullscreenRendering, forceSyncOutput, onSetForceSyncOutput, webglRendering, onSetWebglRendering, terminalFontWeight, onSetTerminalFontWeight, eagerInitTabs, onSetEagerInitTabs, showRateLimitInSidebar, onSetShowRateLimitInSidebar, showSessionRowMetrics, onSetShowSessionRowMetrics, showSessionRowMetricsCodex, onSetShowSessionRowMetricsCodex, showSessionRowMetricsOpencode, onSetShowSessionRowMetricsOpencode, showRateLimitInSidebarCodex, onSetShowRateLimitInSidebarCodex, showTerminalHeaderStats, onSetShowTerminalHeaderStats, showProjectStatsChart, onSetShowProjectStatsChart, onSetShortcuts, updateInfo }: SettingsViewProps) {
+export function SettingsView({ theme, onSetTheme, defaultAgent, onSetDefaultAgent, gitLazyPolling, onSetGitLazyPolling, gitChangesTree, onSetGitChangesTree, fileExplorerOnStart, onSetFileExplorerOnStart, contextTreeEnabled, onSetContextTreeEnabled, terminalBgColor, onSetTerminalBgColor, defaultTerminalFontSize, onSetDefaultTerminalFontSize, notifications, checkRemote, onSetCheckRemote, leftoverMode, onSetLeftoverMode, onSetNotifications, alwaysOnTop, onSetAlwaysOnTop, defaultShell, onSetDefaultShell, fullscreenRendering, onSetFullscreenRendering, forceSyncOutput, onSetForceSyncOutput, webglRendering, onSetWebglRendering, terminalFontWeight, onSetTerminalFontWeight, eagerInitTabs, onSetEagerInitTabs, showRateLimitInSidebar, onSetShowRateLimitInSidebar, showSessionRowMetrics, onSetShowSessionRowMetrics, showSessionRowMetricsCodex, onSetShowSessionRowMetricsCodex, showSessionRowMetricsOpencode, onSetShowSessionRowMetricsOpencode, showRateLimitInSidebarCodex, onSetShowRateLimitInSidebarCodex, showTerminalHeaderStats, onSetShowTerminalHeaderStats, showProjectStatsChart, onSetShowProjectStatsChart, onSetShortcuts, keepAwake, onSetKeepAwake, updateInfo }: SettingsViewProps) {
   const [active, setActive] = useState<Category>("appearance");
   const [wizardOpen, setWizardOpen] = useState(false);
   // Has the user run the wizard? Drives the disabled-state of the rate-limit + session-row
@@ -451,6 +453,13 @@ export function SettingsView({ theme, onSetTheme, defaultAgent, onSetDefaultAgen
                   <Toggle checked={notifications} onChange={onSetNotifications} />
                 </SettingRow>
               </Section>
+              {detectPlatform() === "windows" && (
+                <Section title="While agents work">
+                  <SettingRow title="Keep the PC awake" description="Windows doesn't go to sleep until the agents finish. The screen can still turn off.">
+                    <Toggle label="Keep the PC awake" checked={keepAwake} onChange={onSetKeepAwake} />
+                  </SettingRow>
+                </Section>
+              )}
               <Section title="Git" description="For the projects you have open.">
                 <SettingRow title="Check for new commits" description="Asks the remote every 15 minutes and offers to pull. Nothing changes in your files until you do.">
                   <Toggle checked={checkRemote} onChange={onSetCheckRemote} />
