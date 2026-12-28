@@ -19,6 +19,7 @@ mod hunks;
 mod leftovers;
 mod live;
 mod notify;
+mod preview;
 mod remote;
 mod run;
 mod search;
@@ -3412,6 +3413,7 @@ pub fn run() {
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .register_asynchronous_uri_scheme_protocol("xpreview", preview::protocol)
         .manage(AppState { terminals: Mutex::new(HashMap::new()) })
         .setup(|app| {
             // The main window is built here rather than from tauri.conf.json (`create: false`):
@@ -3427,6 +3429,7 @@ pub fn run() {
                 .clone();
             tauri::WebviewWindowBuilder::from_config(app.handle(), &main)?
                 .enable_clipboard_access()
+                .on_navigation(|url| preview::stays_in_app(url, tauri::is_dev()))
                 .build()?;
             // Left by agents that were killed; their process ids may be reused.
             for f in live_dir(app.handle()).and_then(|d| fs::read_dir(d).ok()).into_iter().flatten().flatten() {
@@ -3441,7 +3444,7 @@ pub fn run() {
                 set_low_memory(_window, _window.is_minimized().unwrap_or(false));
             }
         })
-        .invoke_handler(tauri::generate_handler![remote::git_check_remote, remote::git_pull, remote::list_git_repos, ssh::list_ssh_hosts, leftovers::list_leftovers, leftovers::stop_leftovers, run::list_project_scripts, run::terminal_is_busy, run::terminal_is_open, list_claude_projects, get_sessions, get_all_recent_sessions, get_session_messages, read_image_base64, save_dropped_file, read_text_file, reveal_in_explorer, editors::list_editors, editors::open_in_editor, list_dir, search::find_files, search::find_text, search::view_file, search::resolve_paths, hunks::git_apply_hunk, history::search_history, commit::git_commit, commit::git_push, commit::write_commit_message, notify::notify, notify::clear_notification, sketch::list_sketches, sketch::new_sketch, sketch::load_sketch, sketch::save_sketch, sketch::rename_sketch, sketch::delete_sketch, sketch::sketch_drawing_stem, sketch::read_sketch_drawing, sketch::accept_sketch_drawing, sketch::draw_on_sketch, open_url, get_username, get_home_dir, get_project_skills, get_project_memories, get_git_status, get_git_log, git_diff, get_git_root, git_stage, git_unstage, git_discard, list_git_branches, git_checkout, list_project_session_ids, detect_session_branch, probe_statusline_setup, get_global_rate_limits, detect_agent_binary, list_codex_projects, list_cursor_projects, list_opencode_projects, list_antigravity_projects, get_codex_context, get_cursor_context, get_opencode_context, get_antigravity_context, get_claude_cost_summary, get_codex_usage, awake::keep_awake, close_guard::close_answered, spawn_terminal, write_terminal, resize_terminal, close_terminal, get_live_agents])
+        .invoke_handler(tauri::generate_handler![remote::git_check_remote, remote::git_pull, remote::list_git_repos, ssh::list_ssh_hosts, leftovers::list_leftovers, leftovers::stop_leftovers, run::list_project_scripts, run::terminal_is_busy, run::terminal_is_open, list_claude_projects, get_sessions, get_all_recent_sessions, get_session_messages, read_image_base64, save_dropped_file, read_text_file, reveal_in_explorer, editors::list_editors, editors::open_in_editor, list_dir, search::find_files, search::find_text, search::view_file, search::resolve_paths, hunks::git_apply_hunk, history::search_history, commit::git_commit, commit::git_push, commit::write_commit_message, notify::notify, notify::clear_notification, sketch::list_sketches, sketch::new_sketch, sketch::load_sketch, sketch::save_sketch, sketch::rename_sketch, sketch::delete_sketch, sketch::sketch_drawing_stem, sketch::read_sketch_drawing, sketch::accept_sketch_drawing, sketch::draw_on_sketch, open_url, preview::allow_preview, preview::open_in_browser, preview::read_file_bytes, get_username, get_home_dir, get_project_skills, get_project_memories, get_git_status, get_git_log, git_diff, get_git_root, git_stage, git_unstage, git_discard, list_git_branches, git_checkout, list_project_session_ids, detect_session_branch, probe_statusline_setup, get_global_rate_limits, detect_agent_binary, list_codex_projects, list_cursor_projects, list_opencode_projects, list_antigravity_projects, get_codex_context, get_cursor_context, get_opencode_context, get_antigravity_context, get_claude_cost_summary, get_codex_usage, awake::keep_awake, close_guard::close_answered, spawn_terminal, write_terminal, resize_terminal, close_terminal, get_live_agents])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

@@ -1014,24 +1014,24 @@ input, textarea, [contenteditable="true"], .xterm, .xterm *, .selectable { user-
 .diff-hunk-ctx { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-muted); font-size: 10px; }
 
 /* highlight.js token colors for the diff and the file viewer, drawn from the app's ANSI palette. */
-:is(.diff-view, .code-view) .hljs-comment, :is(.diff-view, .code-view) .hljs-quote { color: var(--text-muted); font-style: italic; }
-:is(.diff-view, .code-view) .hljs-keyword, :is(.diff-view, .code-view) .hljs-selector-tag, :is(.diff-view, .code-view) .hljs-section, :is(.diff-view, .code-view) .hljs-doctag, :is(.diff-view, .code-view) .hljs-name { color: #b088e0; }
-:is(.diff-view, .code-view) .hljs-string, :is(.diff-view, .code-view) .hljs-regexp, :is(.diff-view, .code-view) .hljs-addition { color: #6cc088; }
-:is(.diff-view, .code-view) .hljs-number, :is(.diff-view, .code-view) .hljs-literal { color: #d97757; }
-:is(.diff-view, .code-view) .hljs-title, :is(.diff-view, .code-view) .hljs-title.function_ { color: #5ab0f0; }
-:is(.diff-view, .code-view) .hljs-built_in, :is(.diff-view, .code-view) .hljs-title.class_, :is(.diff-view, .code-view) .hljs-type { color: #c9a042; }
-:is(.diff-view, .code-view) .hljs-attr, :is(.diff-view, .code-view) .hljs-attribute, :is(.diff-view, .code-view) .hljs-property, :is(.diff-view, .code-view) .hljs-variable, :is(.diff-view, .code-view) .hljs-template-variable { color: #5ab0f0; }
-:is(.diff-view, .code-view) .hljs-symbol, :is(.diff-view, .code-view) .hljs-bullet, :is(.diff-view, .code-view) .hljs-meta { color: #6cc0c0; }
-:is(.diff-view, .code-view) .hljs-tag { color: var(--text-secondary); }
-:is(.diff-view, .code-view) .hljs-strong { font-weight: 600; }
-:is(.diff-view, .code-view) .hljs-emphasis { font-style: italic; }
+:is(.diff-view, .code-view, .file-rendered) .hljs-comment, :is(.diff-view, .code-view, .file-rendered) .hljs-quote { color: var(--text-muted); font-style: italic; }
+:is(.diff-view, .code-view, .file-rendered) .hljs-keyword, :is(.diff-view, .code-view, .file-rendered) .hljs-selector-tag, :is(.diff-view, .code-view, .file-rendered) .hljs-section, :is(.diff-view, .code-view, .file-rendered) .hljs-doctag, :is(.diff-view, .code-view, .file-rendered) .hljs-name { color: #b088e0; }
+:is(.diff-view, .code-view, .file-rendered) .hljs-string, :is(.diff-view, .code-view, .file-rendered) .hljs-regexp, :is(.diff-view, .code-view, .file-rendered) .hljs-addition { color: #6cc088; }
+:is(.diff-view, .code-view, .file-rendered) .hljs-number, :is(.diff-view, .code-view, .file-rendered) .hljs-literal { color: #d97757; }
+:is(.diff-view, .code-view, .file-rendered) .hljs-title, :is(.diff-view, .code-view, .file-rendered) .hljs-title.function_ { color: #5ab0f0; }
+:is(.diff-view, .code-view, .file-rendered) .hljs-built_in, :is(.diff-view, .code-view, .file-rendered) .hljs-title.class_, :is(.diff-view, .code-view, .file-rendered) .hljs-type { color: #c9a042; }
+:is(.diff-view, .code-view, .file-rendered) .hljs-attr, :is(.diff-view, .code-view, .file-rendered) .hljs-attribute, :is(.diff-view, .code-view, .file-rendered) .hljs-property, :is(.diff-view, .code-view, .file-rendered) .hljs-variable, :is(.diff-view, .code-view, .file-rendered) .hljs-template-variable { color: #5ab0f0; }
+:is(.diff-view, .code-view, .file-rendered) .hljs-symbol, :is(.diff-view, .code-view, .file-rendered) .hljs-bullet, :is(.diff-view, .code-view, .file-rendered) .hljs-meta { color: #6cc0c0; }
+:is(.diff-view, .code-view, .file-rendered) .hljs-tag { color: var(--text-secondary); }
+:is(.diff-view, .code-view, .file-rendered) .hljs-strong { font-weight: 600; }
+:is(.diff-view, .code-view, .file-rendered) .hljs-emphasis { font-style: italic; }
 /* The dark-theme shades are too pale on the light surface. */
-[data-theme="light"] :is(.diff-view, .code-view) :is(.hljs-keyword, .hljs-selector-tag, .hljs-section, .hljs-doctag, .hljs-name) { color: #7a52b5; }
-[data-theme="light"] :is(.diff-view, .code-view) :is(.hljs-string, .hljs-regexp, .hljs-addition) { color: #3d7a52; }
-[data-theme="light"] :is(.diff-view, .code-view) :is(.hljs-number, .hljs-literal) { color: #b35538; }
-[data-theme="light"] :is(.diff-view, .code-view) :is(.hljs-title, .hljs-attr, .hljs-attribute, .hljs-property, .hljs-variable, .hljs-template-variable) { color: #2a6fb3; }
-[data-theme="light"] :is(.diff-view, .code-view) :is(.hljs-built_in, .hljs-type, .hljs-title.class_) { color: #86651a; }
-[data-theme="light"] :is(.diff-view, .code-view) :is(.hljs-symbol, .hljs-bullet, .hljs-meta) { color: #377a7a; }
+[data-theme="light"] :is(.diff-view, .code-view, .file-rendered) :is(.hljs-keyword, .hljs-selector-tag, .hljs-section, .hljs-doctag, .hljs-name) { color: #7a52b5; }
+[data-theme="light"] :is(.diff-view, .code-view, .file-rendered) :is(.hljs-string, .hljs-regexp, .hljs-addition) { color: #3d7a52; }
+[data-theme="light"] :is(.diff-view, .code-view, .file-rendered) :is(.hljs-number, .hljs-literal) { color: #b35538; }
+[data-theme="light"] :is(.diff-view, .code-view, .file-rendered) :is(.hljs-title, .hljs-attr, .hljs-attribute, .hljs-property, .hljs-variable, .hljs-template-variable) { color: #2a6fb3; }
+[data-theme="light"] :is(.diff-view, .code-view, .file-rendered) :is(.hljs-built_in, .hljs-type, .hljs-title.class_) { color: #86651a; }
+[data-theme="light"] :is(.diff-view, .code-view, .file-rendered) :is(.hljs-symbol, .hljs-bullet, .hljs-meta) { color: #377a7a; }
 
 /* Branch detection banner — appears above the terminal body when claude /branch is detected */
 .terminal-notices { position: absolute; top: 0; left: 0; right: 0; z-index: 7; background: var(--bg-surface); }
@@ -1965,3 +1965,31 @@ input, textarea, [contenteditable="true"], .xterm, .xterm *, .selectable { user-
 .run-form { display: flex; flex-direction: column; gap: 6px; padding: 6px 8px; }
 .run-form input { padding: 5px 8px; border: 1px solid var(--border-default); border-radius: var(--radius-sm); background: var(--bg-base); color: var(--text-primary); font-size: 11px; font-family: var(--font-mono); }
 .run-form .btn { align-self: flex-end; }
+
+/* ── Rendered files ───────────────────────────────────────────────── */
+.file-rendered { flex: 1; min-height: 0; overflow: auto; }
+.file-rendered img { max-width: 100%; }
+.file-rendered.md-content pre code { color: var(--text-primary); }
+.file-rendered blockquote { margin: 8px 0; padding: 1px 12px; border-left: 3px solid var(--border-default); color: var(--text-muted); }
+.file-rendered li:has(> input[type="checkbox"]), .file-rendered li:has(> p > input[type="checkbox"]) { list-style: none; }
+.file-rendered li input[type="checkbox"] { margin: 0 4px 0 -18px; vertical-align: middle; }
+.file-rendered table { border-collapse: collapse; margin: 10px 0; font-size: 12px; color: var(--text-primary); }
+.file-rendered th, .file-rendered td { padding: 4px 9px; border: 1px solid var(--border-default); }
+.file-rendered th { background: var(--bg-elevated); font-weight: 600; }
+.file-rendered th:not([align]) { text-align: left; }
+.file-rendered kbd { padding: 1px 5px; border: 1px solid var(--border-default); border-radius: 3px; background: var(--bg-elevated); font-family: var(--font-mono); font-size: 11px; }
+.file-rendered summary { cursor: pointer; }
+.rendered-problem { color: #d97757; }
+.file-rendered .csv-table { margin: 0; }
+.csv-table td { max-width: 480px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.csv-table th { position: sticky; top: 0; white-space: nowrap; }
+.notebook-cell { display: flex; gap: 8px; margin: 10px 0; }
+.notebook-count { flex-shrink: 0; width: 34px; padding-top: 11px; color: var(--text-muted); font-family: var(--font-mono); font-size: 10px; text-align: right; white-space: pre; }
+.notebook-body { flex: 1; min-width: 0; overflow-x: auto; }
+.notebook-body > pre { border: none; background: transparent; padding: 0 12px; color: var(--text-primary); font-family: var(--font-mono); font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.notebook-body > pre.notebook-error { border-left: 2px solid #d97757; border-radius: 0; }
+.file-frame { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.file-frame-note { flex-shrink: 0; padding: 4px 12px; color: var(--text-muted); font-size: 11px; }
+/* Pages without a colour of their own expect white. */
+.file-frame iframe { flex: 1; min-height: 0; width: 100%; border: none; background: #fff; }
+.file-notice .btn { margin-left: 10px; }

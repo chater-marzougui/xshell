@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { tabSlot } from "./tabNames";
 
-export type ShortcutId = "quickActions" | "recentTab" | "findFiles" | "findFilesOutside" | "searchText" | "sketch" | "findInTerminal" | "addToPrompt" | "findInFile";
+export type ShortcutId = "quickActions" | "recentTab" | "findFiles" | "findFilesOutside" | "searchText" | "sketch" | "findInTerminal" | "addToPrompt" | "findInFile" | "toggleRendered";
 export interface ShortcutInfo { id: ShortcutId; label: string; group: "Everywhere" | "Files" | "Terminal"; keys: string }  // keys = default
 
 export const SHORTCUTS: ShortcutInfo[] = [
@@ -13,6 +13,7 @@ export const SHORTCUTS: ShortcutInfo[] = [
   { id: "sketch", label: "Open a sketch", group: "Everywhere", keys: "Ctrl+Shift+D" },
   { id: "findInFile", label: "Find in file", group: "Files", keys: "Ctrl+F" },
   { id: "addToPrompt", label: "Add to the prompt", group: "Files", keys: "Ctrl+L" },
+  { id: "toggleRendered", label: "Switch between source and rendered", group: "Files", keys: "Ctrl+Shift+V" },
   { id: "findInTerminal", label: "Find in terminal", group: "Terminal", keys: "F3" },
 ];
 

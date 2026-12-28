@@ -61,6 +61,7 @@ pub struct FileMatches {
 pub enum FileView {
     Text { text: String, version: String },
     Image { version: String },
+    Document { size: u64, version: String },
     Binary { size: u64, version: String },
     TooLarge { size: u64, version: String },
     Unchanged,
@@ -68,7 +69,7 @@ pub enum FileView {
 
 pub const MAX_MATCHES: usize = 10_000;
 pub const MAX_VIEW_BYTES: u64 = 2 * 1024 * 1024;
-const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
+pub const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
 const MAX_ENTRIES: usize = 200_000;
 // Lines longer than this (minified code) are cut to a window around the first match.
 const MAX_LINE_BYTES: usize = 400;
@@ -259,10 +260,11 @@ pub fn read_view(path: &Path, known: Option<&str>) -> Result<FileView, String> {
     let version = format!("{modified}-{size}");
     if known == Some(version.as_str()) { return Ok(FileView::Unchanged); }
     let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    if matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "ico" | "svg") {
-        return Ok(if size > MAX_IMAGE_BYTES { FileView::TooLarge { size, version } } else { FileView::Image { version } });
+    if matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "ico" | "pdf") {
+        return Ok(if size > MAX_IMAGE_BYTES { FileView::TooLarge { size, version } } else if ext == "pdf" { FileView::Document { size, version } } else { FileView::Image { version } });
     }
-    if size > MAX_VIEW_BYTES { return Ok(FileView::TooLarge { size, version }); }
+    // An SVG is shown as a picture, from its text.
+    if size > if ext == "svg" { MAX_IMAGE_BYTES } else { MAX_VIEW_BYTES } { return Ok(FileView::TooLarge { size, version }); }
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     Ok(match decode(&bytes) {
         Some(text) => FileView::Text { text, version },
@@ -560,11 +562,14 @@ mod tests {
     #[test]
     fn views_text_image_binary_and_large_files() {
         let utf16: Vec<u8> = [0xFF, 0xFE].into_iter().chain("héllo".encode_utf16().flat_map(|u| u.to_le_bytes())).collect();
-        let t = tree(&[("a.txt", "\u{feff}hi é".as_bytes()), ("ps.txt", &utf16), ("p.PNG", b"\x89PNG\0"), ("b.bin", b"a\0b"), ("big.txt", &vec![b'a'; MAX_VIEW_BYTES as usize + 1])]);
+        let t = tree(&[("a.txt", "\u{feff}hi é".as_bytes()), ("ps.txt", &utf16), ("p.PNG", b"\x89PNG\0"), ("b.bin", b"a\0b"), ("big.txt", &vec![b'a'; MAX_VIEW_BYTES as usize + 1]), ("d.svg", b"<svg/>"), ("large.svg", &vec![b'a'; MAX_VIEW_BYTES as usize + 1]), ("d.PDF", b"%PDF-")]);
         let view = |n: &str| read_view(&t.path().join(n), None).unwrap();
         assert!(matches!(view("a.txt"), FileView::Text { text, .. } if text == "hi é"));
         assert!(matches!(view("ps.txt"), FileView::Text { text, .. } if text == "héllo"));
         assert!(matches!(view("p.PNG"), FileView::Image { .. }));
+        assert!(matches!(view("d.svg"), FileView::Text { text, .. } if text == "<svg/>"));
+        assert!(matches!(view("large.svg"), FileView::Text { .. }));
+        assert!(matches!(view("d.PDF"), FileView::Document { size: 5, .. }));
         assert!(matches!(view("b.bin"), FileView::Binary { size: 3, .. }));
         assert!(matches!(view("big.txt"), FileView::TooLarge { .. }));
         assert!(read_view(&t.path().join("gone"), None).is_err());

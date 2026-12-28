@@ -44,6 +44,12 @@ export function highlightLine(text: string, lang: string | null): string | null 
 
 const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
+// Code in a document, by the language name written there. Always valid HTML.
+export function highlightCode(code: string, name: string): string {
+  if (!hljs.getLanguage(name) || code.length > MAX_HIGHLIGHT_CHARS) return escapeHtml(code);
+  try { return hljs.highlight(code, { language: name, ignoreIllegals: true }).value; } catch { return escapeHtml(code); }
+}
+
 // Highlight a whole file and return one HTML string per line. A span that crosses a line break
 // is closed and reopened, so every line is valid HTML by itself.
 export function highlightLines(text: string, lang: string | null): string[] {

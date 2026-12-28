@@ -5786,6 +5786,7 @@ dependencies = [
  "listeners",
  "md5",
  "nucleo-matcher",
+ "percent-encoding",
  "portable-pty",
  "regex",
  "rusqlite",

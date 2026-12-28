@@ -1,24 +1,25 @@
 import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { ArrowDown, ArrowUp, BookOpen, Code, FileDiff, FolderOpen, MessageSquarePlus, PencilRuler, Search, X } from "lucide-react";
+import { ArrowDown, ArrowUp, BookOpen, Code, FileDiff, FolderOpen, Globe, MessageSquarePlus, PencilRuler, Search, X } from "lucide-react";
 import { DiffReview } from "./DiffReview";
 import { EditorButton } from "./OpenInEditor";
 import { firstVisibleLine, joinRepo } from "../lib/editors";
 import { fileIconUrl } from "../lib/fileIcons";
+import { hasSource, renderingFor, startsRendered } from "../lib/fileViews";
 import { findInText, type TextMatch } from "../lib/findInText";
 import { codeChunks, highlightLines, langForPath } from "../lib/highlight";
 import { closeFile, fileKey, openFile, renameFile, type OpenFiles } from "../lib/openFiles";
 import { matches, useShortcuts, withKeys } from "../lib/shortcuts";
 import { isImagePath, sketchName } from "../lib/sketch";
-import { renderMarkdown, stripFrontmatter } from "../markdown";
 
 // Large, and most sessions never draw.
 const SketchPad = lazy(() => import("./SketchPad"));
+const RenderedFile = lazy(() => import("./RenderedFile"));
 
 type FileView =
   | { kind: "text"; text: string; version: string }
   | { kind: "image"; version: string }
-  | { kind: "binary" | "tooLarge"; size: number; version: string }
+  | { kind: "document" | "binary" | "tooLarge"; size: number; version: string }
   | { kind: "unchanged" };
 
 const REFRESH_MS = 1500;
@@ -141,18 +142,6 @@ function CodeView({ path, text, target, findOpen, onCloseFind }: { path: string;
   );
 }
 
-function ImageView({ path, version }: { path: string; version: string }) {
-  const [src, setSrc] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    let alive = true;
-    invoke<string>("read_image_base64", { path }).then(s => { if (alive) { setSrc(s); setFailed(false); } }).catch(() => { if (alive) setFailed(true); });
-    return () => { alive = false; };
-  }, [path, version]);
-  if (failed) return <div className="file-notice">This image can't be shown.</div>;
-  return <div className="file-image">{src && <img src={src} alt={baseName(path)} onError={() => setFailed(true)} />}</div>;
-}
-
 export type LineSpan = { start: number; end: number };
 
 const lineOf = (node: Node): HTMLElement | null => (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>(".code-line") ?? null;
@@ -192,6 +181,16 @@ interface Props {
 
 export function FileViewer({ state, onChange, rootPath, repoRoot, visible, theme, onGitChanged, onAddToPrompt, onAddFiles, onSketchImage, onSketchDrawing, onAsk }: Props) {
   const active = state.files.find(f => fileKey(f) === state.active) ?? state.files[0];
+  // The view picked for each open file.
+  const [picked, setPicked] = useState<Record<string, boolean>>({});
+  const pick = (path: string, rendered: boolean) => setPicked(p => ({ ...p, [path]: rendered }));
+  useEffect(() => { if (state.target) pick(active.path, false); }, [state.target?.seq]);
+  useEffect(() => {
+    setPicked(p => {
+      const open = Object.entries(p).filter(([path]) => state.files.some(f => f.path === path && !f.diff));
+      return open.length === Object.keys(p).length ? p : Object.fromEntries(open);
+    });
+  }, [state.files]);
   const inRepo = ({ path, repo = repoRoot }: { path: string; repo?: string }) => joinRepo(repo, path);
   return (
     <>
@@ -227,18 +226,27 @@ export function FileViewer({ state, onChange, rootPath, repoRoot, visible, theme
               onAddToPrompt={lines => onAddToPrompt(inRepo(active), lines)} />
           </div>
         )
-        : <FileBody key={active.path} path={active.path} rootPath={rootPath} target={state.target} visible={visible} onAddToPrompt={lines => onAddToPrompt(active.path, lines)} onSketchImage={onSketchImage} onSketchDrawing={onSketchDrawing} />}
+        : <FileBody key={active.path} path={active.path} rootPath={rootPath} target={state.target} visible={visible} theme={theme} rendered={picked[active.path] ?? (startsRendered(active.path) && !state.target)} onRendered={on => pick(active.path, on)} onOpen={path => onChange(s => openFile(s, path, { keep: true }))} onAddToPrompt={lines => onAddToPrompt(active.path, lines)} onSketchImage={onSketchImage} onSketchDrawing={onSketchDrawing} />}
     </>
   );
 }
 
-function FileBody({ path, rootPath, target, visible, onAddToPrompt, onSketchImage, onSketchDrawing }: { onSketchImage: (path: string) => void; onSketchDrawing: (kind: string, content: string) => void; path: string; rootPath: string; target?: OpenFiles["target"]; visible: boolean; onAddToPrompt: (lines: LineSpan | null) => void }) {
+// Pages that need script look wrong in the viewer.
+function BrowserButton({ path }: { path: string }) {
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <>
+      {error && <span className="editor-error file-bar-error" role="alert" title={error}>{error}</span>}
+      <button onClick={() => { setError(null); invoke("open_in_browser", { path }).catch(e => setError(String(e))); }} title="Open in browser" aria-label="Open in browser"><Globe size={13} /></button>
+    </>
+  );
+}
+
+function FileBody({ path, rootPath, target, visible, theme, rendered, onRendered, onOpen, onAddToPrompt, onSketchImage, onSketchDrawing }: { theme: "dark" | "light"; rendered: boolean; onRendered: (on: boolean) => void; onOpen: (path: string) => void; onSketchImage: (path: string) => void; onSketchDrawing: (kind: string, content: string) => void; path: string; rootPath: string; target?: OpenFiles["target"]; visible: boolean; onAddToPrompt: (lines: LineSpan | null) => void }) {
   const { view, error } = useFileView(path, visible);
-  const isMarkdown = /\.(md|markdown)$/i.test(path);
-  const [rendered, setRendered] = useState(isMarkdown && !target);
+  const rendering = renderingFor(path);
   const [findOpen, setFindOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (target) setRendered(false); }, [target?.seq]);
   const [selection, setSelection] = useState<LineSpan | null>(null);
   useEffect(() => {
     const update = () => setSelection(rootRef.current && selectedLines(rootRef.current));
@@ -248,7 +256,31 @@ function FileBody({ path, rootPath, target, visible, onAddToPrompt, onSketchImag
 
   useShortcuts();
   const canFind = view?.kind === "text";
-  const openFind = () => { setRendered(false); setFindOpen(true); };
+  const openFind = () => { onRendered(false); setFindOpen(true); };
+  const canSwitch = canFind && rendering !== null && hasSource(rendering);
+  const switchView = () => { setFindOpen(false); onRendered(!rendered); };
+  const latestSwitch = useRef(switchView);
+  latestSwitch.current = switchView;
+  // On the window, before the page: the focus may be in the file list, or nowhere after a click.
+  useEffect(() => {
+    if (!visible || !canSwitch) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!matches("toggleRendered", e)) return;
+      const from = e.target instanceof Element ? e.target : document.body;
+      const tab = rootRef.current?.closest(".terminal-wrapper") ?? rootRef.current;
+      if (from !== document.body && !tab?.contains(from)) return;
+      // There these keys paste.
+      if (from.closest(".xterm, textarea, input:not([type=checkbox])")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.repeat) return;
+      // What has the focus may go with the old view.
+      if (rootRef.current?.contains(from)) rootRef.current.focus();
+      latestSwitch.current();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [visible, canSwitch]);
   const inRoot = path.toLowerCase().startsWith(rootPath.toLowerCase());
   const shownPath = inRoot ? path.slice(rootPath.length).replace(/^[\\/]+/, "") : path;
 
@@ -262,30 +294,25 @@ function FileBody({ path, rootPath, target, visible, onAddToPrompt, onSketchImag
         <button onMouseDown={e => e.preventDefault()} onClick={() => onAddToPrompt(selection)} title={withKeys("Add to the prompt", "addToPrompt")}>
           <MessageSquarePlus size={13} />{selection && <span>{selection.end > selection.start ? `Lines ${selection.start}–${selection.end}` : `Line ${selection.start}`}</span>}
         </button>
-        {view?.kind === "image" && isImagePath(path) && <button onClick={() => onSketchImage(path)} title="Sketch on this image"><PencilRuler size={13} /></button>}
+        {(view?.kind === "image" || view?.kind === "text") && isImagePath(path) && <button onClick={() => onSketchImage(path)} title="Sketch on this image"><PencilRuler size={13} /></button>}
         {view?.kind === "text" && /\.(mmd|mermaid|excalidraw)$/i.test(path) && <button onClick={() => onSketchDrawing(/excalidraw$/i.test(path) ? "json" : "mmd", view.text)} title="Open a copy on the canvas"><PencilRuler size={13} /></button>}
-        {isMarkdown && canFind && (
-          <button onClick={() => { setFindOpen(false); setRendered(r => !r); }} title={rendered ? "Show source" : "Show formatted"}>{rendered ? <Code size={13} /> : <BookOpen size={13} />}</button>
+        {canSwitch && (
+          <button onClick={switchView} title={withKeys(rendered ? "Show source" : "Show formatted", "toggleRendered")} aria-label={rendered ? "Show source" : "Show formatted"}>{rendered ? <Code size={13} /> : <BookOpen size={13} />}</button>
         )}
         {canFind && <button onClick={openFind} title={withKeys("Find in file", "findInFile")}><Search size={13} /></button>}
+        {(rendering === "html" || rendering === "svg" || rendering === "pdf") && <BrowserButton path={path} />}
         <EditorButton path={path} line={() => selection?.start ?? firstVisibleLine(rootRef.current)} />
         <button onClick={() => invoke("reveal_in_explorer", { path }).catch(() => {})} title="Reveal in folder"><FolderOpen size={13} /></button>
       </div>
       {error && <div className="file-notice file-notice-error">{view ? "This file can no longer be read. Showing the last version." : `This file can't be opened: ${error}`}</div>}
       {view?.kind === "binary" && <div className="file-notice">Binary file ({formatSize(view.size)}), nothing to show.</div>}
       {view?.kind === "tooLarge" && <div className="file-notice">This file is too large to show here ({formatSize(view.size)}).</div>}
-      {view?.kind === "image" && <ImageView path={path} version={view.version} />}
-      {view?.kind === "text" && (rendered
-        ? (
-          <div className="file-markdown md-content selectable" onClick={e => {
-            // Links would navigate the app itself; only web links make sense here.
-            const href = (e.target as HTMLElement).closest("a")?.getAttribute("href");
-            if (href === null || href === undefined) return;
-            e.preventDefault();
-            if (/^https?:/.test(href)) invoke("open_url", { url: href }).catch(() => {});
-          }}>{renderMarkdown(stripFrontmatter(view.text))}</div>
-        )
-        : <CodeView path={path} text={view.text} target={target} findOpen={findOpen} onCloseFind={() => { setFindOpen(false); rootRef.current?.focus(); }} />)}
+      {view && rendering && (view.kind === "image" || view.kind === "document" || (canSwitch && rendered)) && (
+        <Suspense fallback={null}>
+          <RenderedFile path={path} text={view.kind === "text" ? view.text : null} version={view.version} rendering={rendering} root={rootPath} theme={theme} onOpen={onOpen} onShowSource={() => onRendered(false)} />
+        </Suspense>
+      )}
+      {view?.kind === "text" && !(canSwitch && rendered) && <CodeView path={path} text={view.text} target={target} findOpen={findOpen} onCloseFind={() => { setFindOpen(false); rootRef.current?.focus(); }} />}
     </div>
   );
 }

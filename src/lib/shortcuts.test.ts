@@ -29,7 +29,7 @@ test("AZERTY: Alt and a digit key is the tab shortcut, whatever it types", () =>
 test("every default matches its own keys", () => {
   expect(Object.fromEntries(SHORTCUTS.map(s => [s.id, shortcutLabel(s.id)]))).toEqual({
     quickActions: "Ctrl+K", recentTab: "Ctrl+Tab", findFiles: "Ctrl+Shift+P", findFilesOutside: "Ctrl+P", searchText: "Ctrl+Shift+F",
-    sketch: "Ctrl+Shift+D", findInTerminal: "F3", addToPrompt: "Ctrl+L", findInFile: "Ctrl+F",
+    sketch: "Ctrl+Shift+D", findInTerminal: "F3", addToPrompt: "Ctrl+L", findInFile: "Ctrl+F", toggleRendered: "Ctrl+Shift+V",
   });
   expect(matches("quickActions", ctrl("k"))).toBe(true);
 });

@@ -3,6 +3,9 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Tauri answers script in every frame, from any site. The frames here show files, PDF with its own viewer,
+         and a link in one must not bring in a page from the web. -->
+    <meta http-equiv="Content-Security-Policy" content="frame-src blob: http://xpreview.localhost xpreview: chrome-extension:" />
     <title>xshell</title>
     <style>
       /* Bare reset. The dark fallback on html avoids a flash of white on launch before
