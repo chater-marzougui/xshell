@@ -55,6 +55,8 @@ test("mixed line endings are announced with the one that will be used", () => {
   expect(bar.notices()).toBe("This file mixes line endings. Save makes them all CRLF.");
   bar.show({ mixed: "lf" });
   expect(bar.notices()).toBe("This file mixes line endings. Save makes them all LF.");
+  bar.show({ mixed: "lf", state: "deleted" });
+  expect(bar.notices()).toBe("This file was deleted. Save creates it again.");
   bar.show({ mixed: null });
   expect(bar.notices()).toBe("");
 });

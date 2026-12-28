@@ -23,7 +23,7 @@ export function EditBar({ dirty, state, mixed, error, saving = false, onSave, on
       <div className="edit-bar-notices" role="status">
         {state === "changed" && <div>This file was changed by another program.</div>}
         {state === "deleted" && <div>This file was deleted. Save creates it again.</div>}
-        {mixed && <div>This file mixes line endings. Save makes them all {mixed.toUpperCase()}.</div>}
+        {mixed && state !== "deleted" && <div>This file mixes line endings. Save makes them all {mixed.toUpperCase()}.</div>}
       </div>
       {error && <div className="edit-bar-error editor-error" role="alert">{error}</div>}
       {state === "changed" && (
