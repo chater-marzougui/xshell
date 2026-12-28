@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, test, vi } from "vitest";
-import { createTerminal, onAttention } from "./createTerminal";
+import { createTerminal, linkClicks, onAttention } from "./createTerminal";
 
 const make = (open = vi.fn()) => createTerminal({ allowProposedApi: true }, open);
 const write = (t: ReturnType<typeof make>, s: string) => new Promise<void>(r => t.write(s, r));
@@ -35,5 +35,33 @@ describe("attention signals", () => {
   });
   test("progress (OSC 9;4) and cwd (OSC 9;9) reports are not attention", async () => {
     expect(await count("\x1b]9;4;1;50\x07\x1b]9;9;C:\\\x07")).toBe(0);
+  });
+});
+
+describe("a Ctrl+click on a link is not also reported to the program, which may open it too", () => {
+  const PRESS = "\x1b[<16;5;7M", RELEASE = "\x1b[<16;5;7m";
+  test("press, drag and release are kept while over a link", () => {
+    const links = linkClicks();
+    links.hover();
+    expect([PRESS, "\x1b[<48;6;7M", RELEASE].map(links.ours)).toEqual([true, true, true]);
+    expect(links.ours(PRESS)).toBe(true);
+    links.leave();
+    expect(links.ours("\x1b[<0;9;9m")).toBe(true); // Ctrl was let go first
+    expect(links.ours("\x1b[<0;9;9m")).toBe(false);
+  });
+  test("everything else reaches the program", () => {
+    const links = linkClicks();
+    expect(links.ours(PRESS)).toBe(false);
+    links.hover();
+    for (const data of ["\x1b[<0;5;7M", "\x1b[<0;5;7m", "\x1b[<35;5;7M", "\x1b[<64;5;7M", "a", "\r"]) expect(links.ours(data)).toBe(false);
+  });
+  test("OSC 8 links report the hover", () => {
+    const links = linkClicks();
+    const handler = createTerminal({ allowProposedApi: true }, () => {}, links).options.linkHandler!;
+    handler.hover!({} as never, "", {} as never);
+    expect(links.ours(PRESS)).toBe(true);
+    links.ours(RELEASE);
+    handler.leave!({} as never, "", {} as never);
+    expect(links.ours(PRESS)).toBe(false);
   });
 });

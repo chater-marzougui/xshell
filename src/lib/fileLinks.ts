@@ -32,13 +32,15 @@ export function findFileLinks(text: string): FileLink[] {
 }
 
 interface Options {
+  hover?: () => void;
+  leave?: () => void;
   resolve: (paths: string[]) => Promise<(string | null)[]>;
   open: (path: string, line?: number) => void;
 }
 
 const MAX_LINKS_PER_LINE = 30;
 
-export function fileLinkProvider(term: Terminal, { resolve, open }: Options): ILinkProvider {
+export function fileLinkProvider(term: Terminal, { resolve, open, hover, leave }: Options): ILinkProvider {
   // The text of the line around row `y` (0-based), rejoined where the terminal wrapped it, and the
   // cell each UTF-16 unit came from.
   const readLine = (y: number) => {
@@ -72,7 +74,7 @@ export function fileLinkProvider(term: Terminal, { resolve, open }: Options): IL
           const path = paths[i];
           if (!path) return;
           const range: IBufferRange = { start: cells[l.start], end: cells[l.end - 1] };
-          links.push({ range, text: text.slice(l.start, l.end), activate: openLinkOnModifier(() => open(path, l.line)) });
+          links.push({ range, text: text.slice(l.start, l.end), activate: openLinkOnModifier(() => open(path, l.line)), hover, leave });
         });
         done(links.length ? links : undefined);
       }, () => done(undefined));
