@@ -115,3 +115,25 @@ test("a new shell has the command typed only when the tab asks for it", async ()
   expect(written()).toEqual([["a", "npm run dev\r"]]);
   expect(shells.get("b")).toBe("up");
 });
+
+test("after a call that fails the next click works", async () => {
+  for (const failing of ["terminal_is_open", "terminal_is_busy", "write_terminal"]) {
+    shells.set("t", "up");
+    invoke.mockClear();
+    const good = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (cmd: string, args?: unknown) => { if (cmd === failing) throw new Error(failing); return good(cmd, args); });
+    await expect(run([tab("t")])).rejects.toThrow(failing);
+    invoke.mockImplementation(good);
+    invoke.mockClear();
+    await run([tab("t")]);
+    expect(written(), failing).toHaveLength(1);
+    await vi.runAllTimersAsync();
+  }
+});
+
+test("a command that could not be typed into a new shell can be asked for again", async () => {
+  invoke.mockRejectedValueOnce(new Error("gone"));
+  typeWhenStarted("t", tab("t", { runOnStart: true }));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(shells.get("t")).toBe("up");
+});

@@ -35,9 +35,12 @@ async function watch(id: string) {
   if (shells.get(id) === "typing") shells.set(id, "up");
 }
 
+// A tab left in "typing" would only ever be shown, so a failed call puts it back.
+const orUp = <T>(id: string, call: Promise<T>) => call.catch(e => { shells.set(id, "up"); throw e; });
+
 async function typeCommand(id: string, command: string) {
   shells.set(id, "typing");
-  await invoke("write_terminal", { id, data: `${command}\r` });
+  await orUp(id, invoke("write_terminal", { id, data: `${command}\r` }));
   watch(id);
 }
 
@@ -58,9 +61,9 @@ export async function runProjectCommand(tabs: Tab[], projectPath: string, comman
     if (!state || state === "starting") { to.start(id); to.show(id); return; }
     if (state === "typing") { to.show(id); return; }
     shells.set(id, "typing"); // a second click meanwhile must not type as well
-    if (!await invoke<boolean>("terminal_is_open", { id })) { shells.set(id, "ended"); continue; }
+    if (!await orUp(id, invoke<boolean>("terminal_is_open", { id }))) { shells.set(id, "ended"); continue; }
     to.show(id);
-    if (await busy(id)) shells.set(id, "up");
+    if (await orUp(id, busy(id))) shells.set(id, "up");
     else await typeCommand(id, command);
     return;
   }
