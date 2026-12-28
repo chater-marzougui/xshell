@@ -1,11 +1,18 @@
 // Keeps the PC from going to sleep by itself while agents work. The screen may still turn off.
 
 #[cfg(windows)]
-struct Awake { request: usize, on: bool } // request: the HANDLE, 0 until first needed
+struct Awake {
+    request: usize, // the HANDLE, 0 until first needed
+    on: bool,
+    #[cfg(test)]
+    calls: u32, // made to PowerSetRequest and PowerClearRequest
+}
 
 #[cfg(windows)]
 impl Awake {
-    const fn new() -> Self { Self { request: 0, on: false } }
+    const fn new() -> Self {
+        Self { request: 0, on: false, #[cfg(test)] calls: 0 }
+    }
 
     // Windows counts every PowerSetRequest, so only a change is passed on.
     fn set(&mut self, on: bool) -> windows::core::Result<()> {
@@ -24,6 +31,8 @@ impl Awake {
             self.request = unsafe { PowerCreateRequest(&context) }?.0 as usize;
         }
         let request = HANDLE(self.request as *mut core::ffi::c_void);
+        #[cfg(test)]
+        { self.calls += 1; }
         unsafe {
             if on { PowerSetRequest(request, PowerRequestSystemRequired)?; } else { PowerClearRequest(request, PowerRequestSystemRequired)?; }
         }
@@ -57,11 +66,14 @@ mod tests {
         awake.set(true).unwrap();
         awake.set(true).unwrap();
         assert!(awake.on);
+        assert_eq!(awake.calls, 1);
+        awake.set(false).unwrap();
         awake.set(false).unwrap();
         assert!(!awake.on);
-        awake.set(false).unwrap();
+        assert_eq!(awake.calls, 2);
         awake.set(true).unwrap();
         assert!(awake.on);
         awake.set(false).unwrap();
+        assert_eq!(awake.calls, 4);
     }
 }
