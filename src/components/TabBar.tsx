@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useLayoutEffect, useCallback } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { X, Minus, Square, X as XIcon, Plus, ChevronDown, ChevronLeft, ChevronRight, Terminal as TerminalIcon, Command, Settings, Bot } from "lucide-react";
+import { X, Minus, Square, X as XIcon, Plus, ChevronDown, ChevronLeft, ChevronRight, Network, Terminal as TerminalIcon, Command, Settings, Bot } from "lucide-react";
 import { ShellIcon } from "./ShellIcon";
 import { AGENT_IDS, AGENTS, AgentIcon, type AgentId } from "../agents";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -90,7 +90,7 @@ interface TabBarProps {
   onNewChat: (project: ProjectInfo, agent?: AgentId) => void;
   onNewChatInActive: (agent?: AgentId) => void;
   installedAgents: Record<AgentId, boolean>;
-  onNewShellInContext: () => void;
+  onNewShellInContext: (sshHost?: string) => void;
   onOpenSession: (session: SessionInfo, project: ProjectInfo) => void;
   onNewShell: (project: ProjectInfo | null, shellId: string, shellName: string) => void;
   onRenameGroup: (groupId: string, name: string) => void;
@@ -100,9 +100,12 @@ interface TabBarProps {
   onToggleSidebar: () => void;
 }
 
-function RecentSessionsDropdown({ project, displayName, openSessionIds, anchorRect, anchorEl, installedAgents, onPick, onPickShell, onNewChat, onClose }: { project: ProjectInfo | null; displayName: string; openSessionIds: Set<string>; anchorRect: DOMRect; anchorEl: HTMLElement; installedAgents: Record<AgentId, boolean>; onPick: (s: SessionInfo) => void; onPickShell: (shellId: string, shellName: string) => void; onNewChat: (agent?: AgentId) => void; onClose: () => void }) {
+function RecentSessionsDropdown({ project, displayName, openSessionIds, anchorRect, anchorEl, installedAgents, onPick, onPickShell, onPickHost, onNewChat, onClose }: { project: ProjectInfo | null; displayName: string; openSessionIds: Set<string>; anchorRect: DOMRect; anchorEl: HTMLElement; installedAgents: Record<AgentId, boolean>; onPick: (s: SessionInfo) => void; onPickHost: (host: string) => void; onPickShell: (shellId: string, shellName: string) => void; onNewChat: (agent?: AgentId) => void; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [sessions, setSessions] = useState<SessionInfo[] | null>(null);
+  const [hosts, setHosts] = useState<{ name: string; address: string }[]>([]);
+  const [hostsOpen, setHostsOpen] = useState(false);
+  useEffect(() => { invoke<{ name: string; address: string }[]>("list_ssh_hosts").then(setHosts).catch(() => {}); }, []);
 
   // Fetch fresh sessions on open (only when a project is in context)
   useEffect(() => {
@@ -196,6 +199,26 @@ function RecentSessionsDropdown({ project, displayName, openSessionIds, anchorRe
               <ShellIcon id={sh.id} size={14} />
               <div className="tab-dropdown-item-content">
                 <div className="tab-dropdown-item-title">{sh.name}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      {hosts.length > 0 && (
+        <div className={`tab-dropdown-group-header ${hostsOpen ? "open" : ""}`} onClick={() => setHostsOpen(v => !v)}>
+          <ChevronRight size={11} className="tab-dropdown-group-chev" />
+          <Network size={11} />
+          <span className="tab-dropdown-group-label">Connect with SSH</span>
+          <span className="tab-dropdown-group-count">{hosts.length}</span>
+        </div>
+      )}
+      {hostsOpen && (
+        <div className="tab-dropdown-group-body tab-dropdown-hosts">
+          {hosts.map(h => (
+            <div key={h.name} className="tab-dropdown-item tab-dropdown-item-nested" onClick={() => { onPickHost(h.name); onClose(); }}>
+              <div className="tab-dropdown-item-content">
+                <div className="tab-dropdown-item-title">{h.name}</div>
+                {h.address && <div className="tab-dropdown-item-time truncate" title={h.address}>{h.address}</div>}
               </div>
             </div>
           ))}
@@ -467,7 +490,7 @@ export function TabBar({ onRenameTab, leftovers, tabStatus, tabs, entries, closi
       </div>
 
       {dropdown && (
-        <RecentSessionsDropdown project={activeTabProject} displayName={activeTabProject ? (projectIcons[activeTabProject.path.toLowerCase()]?.customName || activeTabProject.name) : ""} openSessionIds={openSessionIds} anchorRect={dropdown.rect} anchorEl={dropdown.el} installedAgents={installedAgents} onPick={(s) => activeTabProject && onOpenSession(s, activeTabProject)} onPickShell={(id, name) => onNewShell(activeTabProject, id, name)} onNewChat={onNewChatInActive} onClose={() => setDropdown(null)} />
+        <RecentSessionsDropdown project={activeTabProject} displayName={activeTabProject ? (projectIcons[activeTabProject.path.toLowerCase()]?.customName || activeTabProject.name) : ""} openSessionIds={openSessionIds} anchorRect={dropdown.rect} anchorEl={dropdown.el} installedAgents={installedAgents} onPick={(s) => activeTabProject && onOpenSession(s, activeTabProject)} onPickShell={(id, name) => onNewShell(activeTabProject, id, name)} onPickHost={onNewShellInContext} onNewChat={onNewChatInActive} onClose={() => setDropdown(null)} />
       )}
 
       {tooltip && <TabTooltip text={tooltip.text} rect={tooltip.rect} />}

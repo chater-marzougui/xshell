@@ -294,6 +294,7 @@ export interface Tab {
   projectName?: string;
   encodedName?: string;
   shellMode?: 'claude' | 'raw'; // default 'claude'. 'raw' = plain shell, no claude command
+  sshHost?: string; // the shell connects to this host from the SSH config when it starts
   shellId?: string; // e.g. 'powershell', 'cmd', 'bash', 'zsh' — when shellMode='raw'
   agent?: 'claude' | 'codex' | 'cursor' | 'opencode' | 'antigravity'; // which agent CLI the tab hosts; default 'claude'
   groupId?: string; // when set, the tab is a member of a group (not standalone in the tab bar)

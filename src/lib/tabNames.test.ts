@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { followSession, nameTab, tabLabels, tabSlot } from "./tabNames";
+import { followSession, nameTab, tabLabels, tabName, tabSlot } from "./tabNames";
 import type { SessionInfo, Tab } from "../types";
 
 const tab = (over: Partial<Tab> = {}): Tab => ({ id: "t", type: "terminal", title: "Fix login bug", sessionId: "s", ...over });
@@ -14,6 +14,12 @@ test("a given name comes first, for shells too", () => {
   expect(tabLabels(tab({ customTitle: "Login" }), "shop")).toEqual({ title: "Login", subtitle: "shop" });
   expect(tabLabels(tab({ shellMode: "raw", title: "PowerShell", customTitle: "Server" }), "shop")).toEqual({ title: "Server", subtitle: "shop" });
   expect(tabLabels(tab({ shellMode: "raw", title: "PowerShell", customTitle: "Server" }), "")).toEqual({ title: "Server", subtitle: "PowerShell" });
+});
+test("an SSH tab goes by its host", () => {
+  const ssh = tab({ shellMode: "raw", title: "PowerShell", sshHost: "web" });
+  expect(tabLabels(ssh, "shop")).toEqual({ title: "web", subtitle: "SSH" });
+  expect(tabLabels({ ...ssh, customTitle: "Production" }, "shop")).toEqual({ title: "Production", subtitle: "SSH" });
+  expect(tabName(ssh)).toBe("web");
 });
 test("naming a tab, and going back to the automatic title", () => {
   const named = nameTab(tab(), "  Login ");

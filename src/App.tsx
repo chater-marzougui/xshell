@@ -753,9 +753,9 @@ export default function App() {
 
   // Open a raw shell tab (no Claude wrapping) — disposable by design, not persisted across restart.
   // project === null → shell spawned in the user's home directory.
-  const handleNewShell = useCallback((project: ProjectInfo | null, shellId: string, shellName: string) => {
+  const handleNewShell = useCallback((project: ProjectInfo | null, shellId: string, shellName: string, sshHost?: string) => {
     const tabId = `terminal-shell-${Date.now()}`;
-    setTabs(prev => [...prev, { id: tabId, type: "terminal" as const, title: shellName, projectPath: project?.path || "", projectName: project?.name || "~", shellMode: "raw", shellId, lastActiveAt: Date.now() }]);
+    setTabs(prev => [...prev, { id: tabId, type: "terminal" as const, title: shellName, projectPath: project?.path || "", projectName: project?.name || "~", shellMode: "raw", shellId, sshHost, lastActiveAt: Date.now() }]);
     setActiveTabId(tabId);
   }, []);
 
@@ -1160,9 +1160,9 @@ export default function App() {
 
   // The + button in the tab bar: always open a raw shell using the user's default shell,
   // cwd = context project (or home if none).
-  const handleNewShellInContext = useCallback(() => {
+  const handleNewShellInContext = useCallback((sshHost?: string) => {
     const shell = getShellById(defaultShell);
-    handleNewShell(contextProject, defaultShell, shell?.name || "Shell");
+    handleNewShell(contextProject, defaultShell, shell?.name || "Shell", sshHost);
   }, [contextProject, defaultShell, handleNewShell]);
 
   // Group-aware tab selection: a tab inside a group requires activating its group AND
