@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { focusedPreview, onPreviewFocus, pressInPreview, type FrameKey } from "./previewFrame";
+import { appKeysFor, focusedPreview, onPreviewFocus, pressInPreview, type FrameKey } from "./previewFrame";
 import { matches } from "./shortcuts";
 import { tabSlot } from "./tabNames";
 
 (window as any).happyDOM.settings.enableIframePageLoading = true;
 let frame: HTMLIFrameElement, body: HTMLElement, heard: KeyboardEvent[], use: (e: KeyboardEvent) => void;
 const listen = (e: KeyboardEvent) => { heard.push(e); use(e); };
-const press = (vk: number, char: string, more: Partial<FrameKey> = {}) => pressInPreview({ vk, char, ctrl: false, shift: false, alt: false, meta: false, repeat: false, ...more });
+const press = (vk: number, char: string, more: Partial<FrameKey> = {}) => pressInPreview({ vk, char, ctrl: false, shift: false, alt: false, meta: false, repeat: false, taken: false, ...more });
 
 beforeEach(() => {
   document.body.innerHTML = '<textarea></textarea><iframe class="other"></iframe><div class="file-body" tabindex="-1"><div class="file-frame"><iframe></iframe></div></div>';
@@ -83,4 +83,21 @@ test("a click in a preview is noticed when the window loses the focus to it", as
   stop();
   await blur();
   expect(seen).toHaveBeenCalledTimes(1);
+});
+
+test("the browser leaves the app's keys alone, but a PDF keeps its own search", () => {
+  const page = appKeysFor(false), pdf = appKeysFor(true);
+  expect(page).toEqual(expect.arrayContaining(["Ctrl+P", "Ctrl+Shift+P", "Ctrl+Tab", "Ctrl+Shift+V", "Ctrl+F"]));
+  expect(pdf).toEqual(expect.arrayContaining(["Ctrl+P", "Ctrl+Shift+P"]));
+  for (const own of ["Ctrl+F", "Ctrl+S", "Ctrl+E"]) expect(pdf).not.toContain(own);
+  expect(page).not.toContain("F3"); // only for the terminal
+});
+
+test("a key taken from the browser is never lost, also when the preview has just gone", () => {
+  document.querySelector("textarea")!.focus();
+  press(0x50, "p", { ctrl: true });
+  expect(heard).toHaveLength(0);
+  press(0x50, "p", { ctrl: true, taken: true });
+  expect(heard).toHaveLength(1);
+  expect(heard[0].target).toBe(document.querySelector("textarea"));
 });

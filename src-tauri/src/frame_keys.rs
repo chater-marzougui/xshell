@@ -1,6 +1,7 @@
 // Keys pressed inside a preview frame never reach the page, and with them no shortcut of the app.
 // WebView2 tells about them here, and the page decides what to do (lib/previewFrame.ts).
 use serde::Serialize;
+use std::sync::Mutex;
 use tauri::{Emitter, Manager};
 use webview2_com::{AcceleratorKeyPressedEventHandler, Microsoft::Web::WebView2::Win32::*};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -17,6 +18,26 @@ struct FrameKey {
     #[serde(flatten)]
     held: Held,
     repeat: bool,
+    taken: bool, // kept from the browser and the frame
+}
+
+/// The app's shortcuts, while a preview has the focus. Without this the browser also acts on some
+/// of them: Ctrl+P prints.
+static TAKEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+pub fn take(keys: Vec<String>) { *TAKEN.lock().unwrap() = keys; }
+
+/// As `chordOf` in lib/shortcuts.ts writes it.
+fn chord(vk: u32, char: &str, held: Held) -> String {
+    let key = match vk {
+        0x09 => "Tab".into(),
+        0x20 => "Space".into(),
+        0x70..=0x87 => format!("F{}", vk - 0x6F),
+        _ => char.to_uppercase(),
+    };
+    let mut parts: Vec<&str> = [(held.ctrl, "Ctrl"), (held.alt, "Alt"), (held.shift, "Shift"), (held.meta, "Cmd")].iter().filter(|(on, _)| *on).map(|(_, name)| *name).collect();
+    parts.push(&key);
+    parts.join("+")
 }
 
 fn may_be_shortcut(vk: u32, held: Held) -> bool {
@@ -51,7 +72,10 @@ pub fn report(window: &tauri::WebviewWindow) {
             let held = held_now();
             // SYSTEM_KEY_DOWN: with Alt.
             if matches!(kind, COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN | COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN) && may_be_shortcut(vk, held) {
-                let _ = app.emit_to(label.as_str(), EVENT, FrameKey { vk, char: char_of(vk, held.shift), held, repeat: status.WasKeyDown.as_bool() });
+                let char = char_of(vk, held.shift);
+                let taken = TAKEN.lock().unwrap().contains(&chord(vk, &char, held));
+                if taken { unsafe { args.SetHandled(true)?; } }
+                let _ = app.emit_to(label.as_str(), EVENT, FrameKey { vk, char, held, repeat: status.WasKeyDown.as_bool(), taken });
             }
             Ok(())
         }));
@@ -102,8 +126,17 @@ mod tests {
     }
 
     #[test]
+    fn a_chord_is_written_as_the_page_writes_it() {
+        assert_eq!(chord(0x50, "P", Held { ctrl: true, shift: true, ..Default::default() }), "Ctrl+Shift+P");
+        assert_eq!(chord(0x50, "p", CTRL), "Ctrl+P");
+        assert_eq!(chord(0x09, "\t", CTRL), "Ctrl+Tab");
+        assert_eq!(chord(0x72, "", Held::default()), "F3");
+        assert_eq!(chord(0x4B, "k", Held { ctrl: true, alt: true, ..Default::default() }), "Ctrl+Alt+K");
+    }
+
+    #[test]
     fn the_page_gets_flat_fields() {
-        let key = FrameKey { vk: 0x56, char: "v".into(), held: CTRL, repeat: true };
-        assert_eq!(serde_json::to_value(key).unwrap(), serde_json::json!({ "vk": 86, "char": "v", "ctrl": true, "shift": false, "alt": false, "meta": false, "repeat": true }));
+        let key = FrameKey { vk: 0x56, char: "v".into(), held: CTRL, repeat: true, taken: false };
+        assert_eq!(serde_json::to_value(key).unwrap(), serde_json::json!({ "vk": 86, "char": "v", "ctrl": true, "shift": false, "alt": false, "meta": false, "repeat": true, "taken": false }));
     }
 }

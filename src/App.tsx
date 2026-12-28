@@ -5,7 +5,7 @@ import { followSession, nameTab, tabName } from "./lib/tabNames";
 import { baseName, closeQuestion } from "./lib/closing";
 import { moveInto } from "./lib/moveKeeping";
 import { TerminalSlot } from "./components/TerminalSlot";
-import { onPreviewFocus, pressInPreview, type FrameKey } from "./lib/previewFrame";
+import { onPreviewFocus, pressInPreview, watchPreviewKeys, type FrameKey } from "./lib/previewFrame";
 import { dropTab, unsaved } from "./lib/drafts";
 import { useDiscardQuestion } from "./hooks/useDiscardQuestion";
 import { useNoReload } from "./hooks/useNoReload";
@@ -956,7 +956,8 @@ export default function App() {
 
   useEffect(() => {
     const unlisten = listen<FrameKey>("frame-key", ({ payload }) => pressInPreview(payload));
-    return () => { unlisten.then(stop => stop()); };
+    const stopKeys = watchPreviewKeys(keys => { invoke("take_frame_keys", { keys }).catch(() => {}); });
+    return () => { unlisten.then(stop => stop()); stopKeys(); };
   }, []);
 
   // Tabs on screen right now: the active one, or every pane of the active group.
