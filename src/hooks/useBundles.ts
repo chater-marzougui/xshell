@@ -12,6 +12,8 @@ export interface BundleActions {
   recolor: (id: string) => void;
   fold: (id: string) => void; // or unfold
   remove: (id: string) => void; // its tabs stay
+  setTeam: (id: string, team: Bundle["team"]) => void; // undefined: a plain bundle again
+  createTeam: (name: string, change: (tabs: Tab[], id: string) => Tab[]) => void;
 }
 
 // The bundles of the tab bar, kept between starts. `ready`: the tabs of the last time are back.
@@ -37,6 +39,12 @@ export function useBundles(tabs: Tab[], setTabs: (update: (prev: Tab[]) => Tab[]
       rename: (id, name) => change(id, () => ({ name })),
       recolor: id => change(id, b => ({ color: colorAfter(b.color) })),
       fold: id => change(id, b => ({ folded: !b.folded })),
+      setTeam: (id, team) => change(id, () => ({ team })),
+      createTeam: (name, update) => {
+        const id = crypto.randomUUID();
+        setBundles(prev => [...prev, { id, name, color: nextColor(prev), team: {} }]);
+        setTabs(prev => update(prev, id));
+      },
       remove: id => setTabs(prev => prev.map(t => t.bundleId === id ? { ...t, bundleId: undefined } : t)),
     };
   }, [setTabs]);

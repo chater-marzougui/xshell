@@ -19,6 +19,7 @@ interface Options {
 // Keeps each tab's status dot current and its session link pointing at the live session.
 export function useTabStatus({ tabs, setTabs, visibleTabIds, onAlert, onSeen }: Options) {
   const [tabStatus, setTabStatus] = useState<Record<string, TabStatus>>({});
+  const [reporting, setReporting] = useState<Set<string>>(() => new Set()); // tabs whose agent tells its state
   const statusRef = useRef(tabStatus);
   // Two sources: files agents keep about their sessions, and reports sent to the terminal.
   const liveRef = useRef<Record<string, LiveAgent>>({});
@@ -38,6 +39,8 @@ export function useTabStatus({ tabs, setTabs, visibleTabIds, onAlert, onSeen }: 
     for (const id of alerted.current) if (isVisible(id)) { alerted.current.delete(id); onSeen(id); }
     statusRef.current = next;
     setTabStatus(next);
+    const telling = ids.filter(id => live[id]);
+    setReporting(prev => prev.size === telling.length && telling.every(id => prev.has(id)) ? prev : new Set(telling));
   }, []);
 
   const reportStatus = useCallback((tabId: string, state: LiveState | undefined) => {
@@ -78,5 +81,5 @@ export function useTabStatus({ tabs, setTabs, visibleTabIds, onAlert, onSeen }: 
     return () => window.removeEventListener("focus", refresh);
   }, [visibleKey, apply]);
 
-  return { tabStatus, markAttention, reportStatus };
+  return { tabStatus, reporting, markAttention, reportStatus };
 }

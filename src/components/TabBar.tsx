@@ -1,6 +1,6 @@
 import { Fragment, useState, useEffect, useRef, useLayoutEffect, useCallback } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { X, Minus, Square, X as XIcon, Plus, ChevronDown, ChevronLeft, ChevronRight, Network, Pin, Terminal as TerminalIcon, Command, Settings, Bot } from "lucide-react";
+import { X, Minus, Square, X as XIcon, Plus, ChevronDown, ChevronLeft, ChevronRight, Network, Pin, Users, Terminal as TerminalIcon, Command, Settings, Bot } from "lucide-react";
 import { ShellIcon } from "./ShellIcon";
 import { RunMenu } from "./RunMenu";
 import { AGENT_IDS, AGENTS, AgentIcon, type AgentId } from "../agents";
@@ -104,6 +104,7 @@ interface TabBarProps {
   entries: TabBarEntry[];
   bundles?: Bundle[];
   bundleActions?: BundleActions;
+  onNewTeam?: () => void;
   closingTabIds: Set<string>;
   activeTabId: string;
   selectedProject: ProjectInfo | null;
@@ -136,7 +137,7 @@ interface TabBarProps {
   onToggleSidebar: () => void;
 }
 
-function RecentSessionsDropdown({ project, displayName, openSessionIds, anchorRect, anchorEl, installedAgents, onPick, onPickShell, onPickHost, onNewChat, onClose }: { project: ProjectInfo | null; displayName: string; openSessionIds: Set<string>; anchorRect: DOMRect; anchorEl: HTMLElement; installedAgents: Record<AgentId, boolean>; onPick: (s: SessionInfo) => void; onPickHost: (host: string) => void; onPickShell: (shellId: string, shellName: string) => void; onNewChat: (agent?: AgentId) => void; onClose: () => void }) {
+function RecentSessionsDropdown({ project, displayName, openSessionIds, anchorRect, anchorEl, installedAgents, onPick, onPickShell, onPickHost, onNewChat, onNewTeam, onClose }: { onNewTeam?: () => void; project: ProjectInfo | null; displayName: string; openSessionIds: Set<string>; anchorRect: DOMRect; anchorEl: HTMLElement; installedAgents: Record<AgentId, boolean>; onPick: (s: SessionInfo) => void; onPickHost: (host: string) => void; onPickShell: (shellId: string, shellName: string) => void; onNewChat: (agent?: AgentId) => void; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [sessions, setSessions] = useState<SessionInfo[] | null>(null);
   const [hosts, setHosts] = useState<{ name: string; address: string }[]>([]);
@@ -189,6 +190,15 @@ function RecentSessionsDropdown({ project, displayName, openSessionIds, anchorRe
 
   return (
     <div className="tab-dropdown" ref={ref} style={positionStyle}>
+      {onNewTeam && (
+        <>
+          <div className="tab-dropdown-item" onClick={() => { onNewTeam(); onClose(); }}>
+            <Users size={14} className="tab-dropdown-shell-icon" />
+            <div className="tab-dropdown-item-content"><div className="tab-dropdown-item-title tab-dropdown-title-ui">New team…</div></div>
+          </div>
+          <div className="tab-dropdown-divider" />
+        </>
+      )}
       {project && agents.length > 1 ? (
         <>
           <div className={`tab-dropdown-group-header ${agentsOpen ? "open" : ""}`} onClick={() => setAgentsOpen(v => !v)}>
@@ -298,7 +308,7 @@ function TabTooltip({ text, rect }: { text: string; rect: DOMRect }) {
 
 const NO_BUNDLES: Bundle[] = [];
 
-export function TabBar({ onPinTab, onRenameTab, leftovers, tabStatus, tabs, entries, bundles = NO_BUNDLES, bundleActions, closingTabIds, activeTabId, selectedProject, hoveredProjectPath, linkedProjectPath, activeTabProject, openSessionIds, projectIcons, pinnedProjects, sidebarCollapsed, defaultShell, installedAgents, updateAvailable, onExpandSidebar, onSelectTab, onCloseTab, onReorderTabs, onNewChat, onNewChatInActive, onNewShellInContext, onOpenSession, onNewShell, onRenameGroup, onGoHome, onOpenSettings, onToggleSidebar, onRunCommand, onSaveCommands }: TabBarProps) {
+export function TabBar({ onPinTab, onRenameTab, leftovers, tabStatus, tabs, entries, bundles = NO_BUNDLES, bundleActions, onNewTeam, closingTabIds, activeTabId, selectedProject, hoveredProjectPath, linkedProjectPath, activeTabProject, openSessionIds, projectIcons, pinnedProjects, sidebarCollapsed, defaultShell, installedAgents, updateAvailable, onExpandSidebar, onSelectTab, onCloseTab, onReorderTabs, onNewChat, onNewChatInActive, onNewShellInContext, onOpenSession, onNewShell, onRenameGroup, onGoHome, onOpenSettings, onToggleSidebar, onRunCommand, onSaveCommands }: TabBarProps) {
   const appWindow = getCurrentWindow();
   const highlightPath = hoveredProjectPath || linkedProjectPath || selectedProject?.path || null;
   const [dropdown, setDropdown] = useState<{ rect: DOMRect; el: HTMLElement } | null>(null);
@@ -436,6 +446,7 @@ export function TabBar({ onPinTab, onRenameTab, leftovers, tabStatus, tabs, entr
       <button className={`tab-bundle ${bundle.folded && members.some(e => e.id === activeTabId) ? "active" : ""}`} style={style} aria-expanded={!bundle.folded}
         onClick={() => { hideTooltip(); bundleActions?.fold(bundle.id); focusTerminal(); }} onContextMenu={(e) => { e.preventDefault(); hideTooltip(); setBundleMenu({ x: Math.min(e.clientX, window.innerWidth - 170), y: e.clientY, bundle }); }}
         onMouseEnter={(e) => showTooltip(bundle.folded ? "Show the tabs of this group" : "Fold this group", e.currentTarget)} onMouseLeave={hideTooltip}>
+        {bundle.team && <Users size={11} aria-label="Team" />}
         <span className="truncate">{bundle.name}</span>
         {bundle.folded && <><span className="tab-bundle-count">{ids.length}</span><StatusDot status={groupStatus(ids.map(id => tabStatus[id]))} /></>}
       </button>
@@ -564,6 +575,8 @@ export function TabBar({ onPinTab, onRenameTab, leftovers, tabStatus, tabs, entr
           ["Rename", () => startRename(bundleMenu.bundle.id)],
           ["Change color", () => bundleActions?.recolor(bundleMenu.bundle.id)],
           [bundleMenu.bundle.folded ? "Unfold" : "Fold", () => bundleActions?.fold(bundleMenu.bundle.id)],
+          !bundleMenu.bundle.team && ["Make it a team", () => bundleActions?.setTeam(bundleMenu.bundle.id, {})],
+          !!bundleMenu.bundle.team && [bundleMenu.bundle.team.hidden ? "Show team panel" : "Hide team panel", () => bundleActions?.setTeam(bundleMenu.bundle.id, { hidden: !bundleMenu.bundle.team!.hidden })],
           ["Ungroup", () => bundleActions?.remove(bundleMenu.bundle.id)],
         ]} />
       )}
@@ -588,7 +601,7 @@ export function TabBar({ onPinTab, onRenameTab, leftovers, tabStatus, tabs, entr
       </div>
 
       {dropdown && (
-        <RecentSessionsDropdown project={activeTabProject} displayName={activeTabProject ? (projectIcons[activeTabProject.path.toLowerCase()]?.customName || activeTabProject.name) : ""} openSessionIds={openSessionIds} anchorRect={dropdown.rect} anchorEl={dropdown.el} installedAgents={installedAgents} onPick={(s) => activeTabProject && onOpenSession(s, activeTabProject)} onPickShell={(id, name) => onNewShell(activeTabProject, id, name)} onPickHost={onNewShellInContext} onNewChat={onNewChatInActive} onClose={() => setDropdown(null)} />
+        <RecentSessionsDropdown project={activeTabProject} displayName={activeTabProject ? (projectIcons[activeTabProject.path.toLowerCase()]?.customName || activeTabProject.name) : ""} openSessionIds={openSessionIds} anchorRect={dropdown.rect} anchorEl={dropdown.el} installedAgents={installedAgents} onPick={(s) => activeTabProject && onOpenSession(s, activeTabProject)} onPickShell={(id, name) => onNewShell(activeTabProject, id, name)} onPickHost={onNewShellInContext} onNewChat={onNewChatInActive} onNewTeam={onNewTeam} onClose={() => setDropdown(null)} />
       )}
 
       {tooltip && <TabTooltip text={tooltip.text} rect={tooltip.rect} />}

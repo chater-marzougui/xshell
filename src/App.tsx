@@ -43,12 +43,14 @@ import { AgentPickerDialog } from "./components/AgentPickerDialog";
 import { AGENT_IDS, AGENTS, type AgentId } from "./agents";
 import type { ProjectCommand, ProjectInfo, ProjectSettings, SessionFolder, SessionInfo, Tab, Group, LayoutNode, SidebarItem, SidebarFolder } from "./types";
 import { GroupView } from "./components/GroupView";
-import { countLeaves, collectLeafIds, insertLeaf, removeLeaf, setRatioAt, DropZone } from "./layout";
+import { countLeaves, collectLeafIds, insertLeaf, removeLeaf, setRatioAt, swapLeaf, DropZone } from "./layout";
 import { useUpdateCheck } from "./hooks/useUpdateCheck";
 import { useTabStatus } from "./hooks/useTabStatus";
 import { useBusyTabs } from "./hooks/useBusyTabs";
 import { useBundles } from "./hooks/useBundles";
-import { bundleOf, gathered } from "./lib/bundles";
+import { bundleOf, gathered, putIn } from "./lib/bundles";
+import { TeamDialog, type Picked } from "./components/team/TeamDialog";
+import { TeamPanel } from "./components/team/TeamPanel";
 import { useKeepAwake } from "./hooks/useKeepAwake";
 import { alertText, type TabStatus } from "./lib/tabStatus";
 import { dropPathsAt } from "./lib/pathDrag";
@@ -965,7 +967,7 @@ export default function App() {
     });
   }, [notifications]);
   const clearAlert = useCallback((tabId: string) => { pendingAlerts.current.delete(tabId); invoke("clear_notification", { tabId }).catch(() => {}); }, []);
-  const { tabStatus, markAttention, reportStatus } = useTabStatus({ tabs, setTabs, visibleTabIds, onAlert: alertUser, onSeen: clearAlert });
+  const { tabStatus, reporting, markAttention, reportStatus } = useTabStatus({ tabs, setTabs, visibleTabIds, onAlert: alertUser, onSeen: clearAlert });
   const { busy, reportOutput } = useBusyTabs(tabs, tabStatus);
   useKeepAwake(busy.length > 0, keepAwake);
   const closing = useCloseGuard(() => closeQuestion({ busy: askBeforeClosing ? busy.map(tabName) : [], unsaved: unsaved().map(u => baseName(u.path)) }));
@@ -1032,6 +1034,44 @@ export default function App() {
     }
     return gathered(pinnedFirst(out), e => bundleOf(e, tabs, bundles));
   }, [tabs, groups, bundles]);
+
+  // ── Teams ─────────────────────────────────────────────────────────
+  const [teamDialog, setTeamDialog] = useState<{ id?: string } | null>(null); // with an id: adds to that team
+  const teamAt = tabs.find(t => t.id === (groups.some(g => g.id === activeTabId) ? activeLeafByGroup[activeTabId] ?? visibleTabIds[0] : activeTabId));
+  const team = bundles.find(b => b.team && !teamAt?.pinned && b.id === teamAt?.bundleId);
+  // An agent's tab for a project: starts at once, also when nobody looks at it.
+  const agentTab = (project: { name: string; path: string }, agent: AgentId, over: Partial<Tab> = {}): Tab => ({
+    id: `terminal-team-${crypto.randomUUID()}`, type: "terminal", title: "New Chat", projectPath: project.path, projectName: project.name, shellMode: "claude", agent, startNow: true,
+    lastActiveAt: Date.now(), createdAt: Date.now(), ...(agent === "claude" && { sessionId: crypto.randomUUID() }), ...over,
+  });
+  // Puts the chosen chats in a team, opening those that are not open, and shows the first.
+  const joinTeam = (picked: Picked[], name: string, id?: string) => {
+    const members = picked.map(({ project, choice, session }) => {
+      const at = choice.indexOf(":"), kind = choice.slice(0, at), value = choice.slice(at + 1);
+      const open = tabsRef.current.find(t => kind === "open" ? t.id === value : kind === "past" && t.sessionId === value);
+      if (open) return { id: open.id, entry: open.groupId ?? open.id };
+      return { made: session ? agentTab(project, (session.agent ?? "claude") as AgentId, { sessionId: session.id, title: session.title }) : agentTab(project, kind === "new" ? value as AgentId : "claude") };
+    });
+    const join = (prev: Tab[], bundleId: string) => members.reduce((all, m) => m.made ? [...all, { ...m.made, bundleId }]
+      : putIn(all.map(t => t.id === m.id ? { ...t, pinned: false } : t), m.entry!, bundleId), prev);
+    if (id) setTabs(prev => join(prev, id)); else bundleActions.createTeam(name, join);
+    const first = members[0];
+    if (first) setActiveTabId(first.made?.id ?? first.entry!);
+  };
+  // A fresh tab in the place of the old one. Its chat stays in the history.
+  const renewChat = (id: string) => {
+    const old = tabsRef.current.find(t => t.id === id);
+    if (!old) return;
+    beforeDiscarding(unsaved(id).map(u => u.path), () => {
+      const { customTitle, bundleId, groupId } = old;
+      const next = agentTab({ name: old.projectName ?? "", path: old.projectPath ?? "" }, old.agent ?? "claude", { customTitle, bundleId, groupId });
+      dropTab(id);
+      setTabs(prev => prev.map(t => t.id === id ? next : t));
+      setGroups(prev => prev.map(g => g.id === groupId ? { ...g, layout: swapLeaf(g.layout, id, next.id) } : g));
+      if (groupId) setActiveLeafByGroup(prev => prev[groupId] === id ? { ...prev, [groupId]: next.id } : prev);
+      if (activeTabIdRef.current === id) setActiveTabId(next.id);
+    });
+  };
 
   // Dissolve a group when it has 0 or 1 leaves left; 1-leaf groups are pointless.
   useEffect(() => {
@@ -1288,7 +1328,7 @@ export default function App() {
           <span>Loading...</span>
         </div>
       )}
-      <TabBar onPinTab={(id, pinned) => setTabs(prev => prev.map(t => t.id === id ? { ...t, pinned } : t))} onRenameTab={(id, name, shown) => setTabs(prev => prev.map(t => t.id === id ? nameTab(t, name, shown) : t))} leftovers={<LeftoverButton {...leftovers} />} tabStatus={tabStatus} tabs={tabs} entries={entries} bundles={bundles} bundleActions={bundleActions} onRenameGroup={(id, name) => setGroups(prev => prev.map(g => g.id === id ? { ...g, name } : g))} closingTabIds={closingTabIds} activeTabId={activeTabId} selectedProject={selectedProject} hoveredProjectPath={hoveredProjectPath} linkedProjectPath={activeTabProjectPath} activeTabProject={contextProject} openSessionIds={new Set(tabs.filter(t => t.sessionId).map(t => t.sessionId!))} projectIcons={projectIcons} pinnedProjects={userProjects} sidebarCollapsed={sidebarCollapsed} defaultShell={defaultShell} installedAgents={installedAgents} updateAvailable={updateInfo.updateAvailable} onExpandSidebar={() => setSidebarCollapsed(false)} onSelectTab={handleSelectTab} onCloseTab={handleCloseTab} onReorderTabs={handleReorderTabs} onNewChat={handleNewChat} onNewChatInActive={handleNewChatInActive} onNewShellInContext={handleNewShellInContext} onOpenSession={handleOpenSession} onNewShell={handleNewShell} onGoHome={handleGoHome} onOpenSettings={() => setActiveTabId("settings")} onToggleSidebar={() => setSidebarCollapsed(c => !c)} onRunCommand={handleRunCommand} onSaveCommands={handleSaveCommands} />
+      <TabBar onPinTab={(id, pinned) => setTabs(prev => prev.map(t => t.id === id ? { ...t, pinned } : t))} onRenameTab={(id, name, shown) => setTabs(prev => prev.map(t => t.id === id ? nameTab(t, name, shown) : t))} leftovers={<LeftoverButton {...leftovers} />} tabStatus={tabStatus} tabs={tabs} entries={entries} bundles={bundles} bundleActions={bundleActions} onNewTeam={() => setTeamDialog({})} onRenameGroup={(id, name) => setGroups(prev => prev.map(g => g.id === id ? { ...g, name } : g))} closingTabIds={closingTabIds} activeTabId={activeTabId} selectedProject={selectedProject} hoveredProjectPath={hoveredProjectPath} linkedProjectPath={activeTabProjectPath} activeTabProject={contextProject} openSessionIds={new Set(tabs.filter(t => t.sessionId).map(t => t.sessionId!))} projectIcons={projectIcons} pinnedProjects={userProjects} sidebarCollapsed={sidebarCollapsed} defaultShell={defaultShell} installedAgents={installedAgents} updateAvailable={updateInfo.updateAvailable} onExpandSidebar={() => setSidebarCollapsed(false)} onSelectTab={handleSelectTab} onCloseTab={handleCloseTab} onReorderTabs={handleReorderTabs} onNewChat={handleNewChat} onNewChatInActive={handleNewChatInActive} onNewShellInContext={handleNewShellInContext} onOpenSession={handleOpenSession} onNewShell={handleNewShell} onGoHome={handleGoHome} onOpenSettings={() => setActiveTabId("settings")} onToggleSidebar={() => setSidebarCollapsed(c => !c)} onRunCommand={handleRunCommand} onSaveCommands={handleSaveCommands} />
       <div className="app-body">
       <Sidebar projects={userProjects} projectIcons={projectIcons} selectedProject={selectedProject} activeCountByProject={activeCountByProject} sidebarLayout={sidebarLayout} onLayoutChange={persistSidebarLayout} onSelectProject={handleSelectProject} onGoHome={handleGoHome} onRemoveProject={handleRemoveProject} onEditProject={(p) => setEditingProjectPath(p)} onHoverProject={setHoveredProjectPath} onOpenSettings={() => setActiveTabId("settings")} onAddProject={() => setShowProjectPicker(true)} onCollapse={() => setSidebarCollapsed(true)} activeTabId={activeTabId} linkedProjectPath={activeTabProjectPath} showRateLimit={showRateLimitInSidebar} showRateLimitCodex={showRateLimitInSidebarCodex} updateAvailable={updateInfo.updateAvailable} />
       <div className="main-content">
@@ -1377,13 +1417,23 @@ export default function App() {
           // the subtree (which kills the PTY in TerminalTab's cleanup). Keying by tab.id
           // makes a reorder a pure move — the TerminalTab instance, xterm, and PTY survive.
           return createPortal(
-            <TerminalTab tab={tab} background={tab.projectPath ? projectIcons[tab.projectPath.toLowerCase()]?.background : undefined} isActive={tab.id === activeTabId || (!!tab.groupId && tab.groupId === activeTabId && activeLeafByGroup[tab.groupId] === tab.id)} gitLazyPolling={gitLazyPolling} gitChangesTree={gitChangesTree} fileExplorerOnStart={fileExplorerOnStart} terminalBgColor={terminalBgColor} defaultFontSize={defaultTerminalFontSize} defaultShellId={defaultShell} fullscreenRendering={fullscreenRendering} forceSyncOutput={forceSyncOutput} webglRendering={webglRendering} terminalFontWeight={terminalFontWeight} eagerInit={eagerInitTabs} theme={theme} projectEncodedName={encodedName} showTerminalHeaderStats={showTerminalHeaderStats} onBranchSwitch={handleSwitchTabToBranch} onAttention={markAttention} onProgramStatus={reportStatus} onOutput={reportOutput} />,
+            <TerminalTab tab={tab} background={tab.projectPath ? projectIcons[tab.projectPath.toLowerCase()]?.background : undefined} isActive={tab.id === activeTabId || (!!tab.groupId && tab.groupId === activeTabId && activeLeafByGroup[tab.groupId] === tab.id)} gitLazyPolling={gitLazyPolling} gitChangesTree={gitChangesTree} fileExplorerOnStart={fileExplorerOnStart} terminalBgColor={terminalBgColor} defaultFontSize={defaultTerminalFontSize} defaultShellId={defaultShell} fullscreenRendering={fullscreenRendering} forceSyncOutput={forceSyncOutput} webglRendering={webglRendering} terminalFontWeight={terminalFontWeight} eagerInit={eagerInitTabs || !!tab.startNow} theme={theme} projectEncodedName={encodedName} showTerminalHeaderStats={showTerminalHeaderStats} onBranchSwitch={handleSwitchTabToBranch} onAttention={markAttention} onProgramStatus={reportStatus} onOutput={reportOutput} waiting={tabStatus[tab.id] === "waiting"} />,
             host,
             tab.id,
           );
         })}
       </div>
+      {team && !team.team?.hidden && !showSettings && !showHome && (
+        <TeamPanel key={team.id} team={team} members={tabs.filter(t => t.bundleId === team.id && !t.pinned)} tabStatus={tabStatus} reporting={reporting} projectIcons={projectIcons} activeTabId={teamAt!.id}
+          onOpen={handleSelectTab} onRenew={renewChat} onAdd={() => setTeamDialog({ id: team.id })} onHide={() => bundleActions.setTeam(team.id, { ...team.team, hidden: true })} />
+      )}
       </div>
+      {teamDialog && (() => {
+        const to = bundles.find(b => b.id === teamDialog.id);
+        return <TeamDialog projects={userProjects} projectIcons={projectIcons} tabs={tabs} agents={AGENT_IDS.filter(a => installedAgents[a])} defaultAgent={defaultAgent}
+          team={to && { name: to.name, paths: tabs.filter(t => t.bundleId === to.id && t.shellMode !== "raw").flatMap(t => t.projectPath || []) }} onCancel={() => setTeamDialog(null)}
+          onDone={(name, picked) => { setTeamDialog(null); joinTeam(picked, name, to?.id); }} />;
+      })()}
       {showProjectPicker && <ProjectPicker allProjects={allProjects} savedPaths={savedPaths} onToggle={handleToggleProject} onBrowse={() => { handleBrowseFolder(); setShowProjectPicker(false); }} onClose={() => setShowProjectPicker(false)} onRefresh={async () => { try { setAllProjects(await invoke<ProjectInfo[]>("list_claude_projects")); } catch (_) {} }} />}
       {agentPickerProject && <AgentPickerDialog project={agentPickerProject} agents={AGENT_IDS.filter(a => installedAgents[a])} onPick={(agent) => { const p = agentPickerProject; setAgentPickerProject(null); handleNewChat(p, agent); }} onClose={() => setAgentPickerProject(null)} onOpenSettings={() => { setAgentPickerProject(null); setActiveTabId("settings"); }} />}
       {editingProjectPath && (() => {

@@ -14,4 +14,4 @@ export function isRestorable(tab: Tab): boolean {
 }
 
 // A restart never runs a command by itself.
-export const restored = ({ runOnStart: _, ...tab }: Tab): Tab => tab;
+export const restored = ({ runOnStart: _, startNow: __, ...tab }: Tab): Tab => tab;

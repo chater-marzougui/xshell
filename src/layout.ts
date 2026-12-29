@@ -9,6 +9,12 @@ export function collectLeafIds(n: LayoutNode): string[] {
   return [...collectLeafIds(n.children[0]), ...collectLeafIds(n.children[1])];
 }
 
+// Puts another tab in the place of one.
+export function swapLeaf(n: LayoutNode, tabId: string, newTabId: string): LayoutNode {
+  if (n.kind === "leaf") return n.tabId === tabId ? { ...n, tabId: newTabId } : n;
+  return { ...n, children: [swapLeaf(n.children[0], tabId, newTabId), swapLeaf(n.children[1], tabId, newTabId)] };
+}
+
 export function hasLeaf(n: LayoutNode, tabId: string): boolean {
   if (n.kind === "leaf") return n.tabId === tabId;
   return hasLeaf(n.children[0], tabId) || hasLeaf(n.children[1], tabId);

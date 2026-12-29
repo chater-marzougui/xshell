@@ -95,6 +95,7 @@ More agents are on the way — the registry is built to grow.
 - **Search past chats** by what was said in them.
 - **Sketch pad** (`Ctrl+Shift+D`): draw, or draw on an image, and hand it to the agent. Agents can draw back.
 - **Tab groups**: right-click a tab to put it in a group with a name and a color. Click the name to fold the group; it then shows how many tabs it has and whether one needs you. Drag tabs in and out.
+- **Teams**: a tab group for work on several projects. Choose **New team…** in the menu next to **+**, then the projects and the chat each one goes on with. A panel shows what every agent does and last said, and you can write to any of them from there. A message is held back while you have unsent text in that tab.
 - **Live status** on each tab for Claude Code, Codex and opencode, with pixel animations while they work: flame, pan, potion, rocket, hammer, cup, Kamehameha, Rasengan and bars.
 - **Windows notifications** when an agent finishes or needs you, with the start of its answer or question (Claude Code, Codex and opencode; questions only for Claude Code), and a **number on the taskbar icon**.
 - **The PC stays awake** while an agent works, and xshell **asks before closing**.

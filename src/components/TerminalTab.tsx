@@ -22,6 +22,8 @@ import { promptRef } from "../lib/promptRef";
 import { panelShortcut } from "../lib/panelKeys";
 import { withKeys } from "../lib/shortcuts";
 import { endText } from "../lib/sessionEnd";
+import { receive } from "../lib/prompting";
+import { Unsent } from "../lib/unsent";
 import { createTerminal, linkClicks, type LinkClicks, onAttention as listenForAttention, openLinkOnModifier } from "../lib/createTerminal";
 import { outputReporter } from "../lib/busyTabs";
 import { keyAction } from "../lib/terminalKeys";
@@ -120,6 +122,7 @@ interface TerminalTabProps {
   onProgramStatus: (tabId: string, state: LiveState | undefined) => void;
   // A Cursor or Antigravity tab printed something.
   onOutput: (tabId: string) => void;
+  waiting: boolean; // its agent asks the user something
 }
 
 // Compact USD formatter for the header strip — keeps the value tight on narrow terminals
@@ -161,7 +164,9 @@ const MIN_TERMINAL = 200; // left for the terminal while the viewer is open; mat
 // panel is dragged to its widest, so it can cover almost the whole terminal but stay grabbable.
 const PANEL_EDGE_RESERVE = 76;
 
-export function TerminalTab({ tab, background, isActive, gitLazyPolling, gitChangesTree, fileExplorerOnStart, terminalBgColor, defaultFontSize, defaultShellId, fullscreenRendering, forceSyncOutput, webglRendering, terminalFontWeight, eagerInit, theme, projectEncodedName, showTerminalHeaderStats, onBranchSwitch, onAttention, onProgramStatus, onOutput }: TerminalTabProps) {
+export function TerminalTab({ tab, background, isActive, gitLazyPolling, gitChangesTree, fileExplorerOnStart, terminalBgColor, defaultFontSize, defaultShellId, fullscreenRendering, forceSyncOutput, webglRendering, terminalFontWeight, eagerInit, theme, projectEncodedName, showTerminalHeaderStats, onBranchSwitch, onAttention, onProgramStatus, onOutput, waiting }: TerminalTabProps) {
+  const waitingRef = useRef(waiting);
+  waitingRef.current = waiting;
   const containerRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const linksRef = useRef<LinkClicks | null>(null);
@@ -566,6 +571,7 @@ export function TerminalTab({ tab, background, isActive, gitLazyPolling, gitChan
     containerRef.current.addEventListener("contextmenu", onContextMenu);
 
     async function spawnBackend(term: Terminal, _fitAddon: FitAddon) {
+      let stopReceiving = () => {};
       const id = tabRef.current.id;
 
       // Transport: PTY output arrives as RAW BYTES over a Tauri Channel
@@ -585,6 +591,7 @@ export function TerminalTab({ tab, background, isActive, gitLazyPolling, gitChan
 
       const onExit = new Channel<number>();
       onExit.onmessage = (code) => {
+        stopReceiving();
         shells.set(id, "ended");
         // Spawn failed before any output (e.g. claude not on PATH) — drop the loader so
         // the error message we're about to write isn't hidden behind it.
@@ -596,8 +603,10 @@ export function TerminalTab({ tab, background, isActive, gitLazyPolling, gitChan
         term.write(`\x1b]133;A\x07\r\n\x1b[90m[${endText(code)}]\x1b[0m\r\n`);
       };
 
+      const unsent = new Unsent();
       const onDataDisposable = term.onData((data) => {
         if (linksRef.current?.ours(data)) return;
+        unsent.typed(data, waitingRef.current);
         invoke("write_terminal", { id, data }).catch(() => {});
       });
 
@@ -626,6 +635,10 @@ export function TerminalTab({ tab, background, isActive, gitLazyPolling, gitChan
         // Typed rather than passed to the shell: it is in the history to connect again.
         if (tabRef.current.sshHost) await invoke("write_terminal", { id, data: `ssh ${tabRef.current.sshHost}\r` });
         if (shells.get(id) === "starting") typeWhenStarted(id, tabRef.current);
+        if (!disposed) stopReceiving = receive(id, {
+          write: data => { if (data === "\r") unsent.typed(data); invoke("write_terminal", { id, data }).catch(() => {}); },
+          unsent: () => unsent.any, pasteMarks: () => term.modes.bracketedPasteMode,
+        });
         // Post-spawn nudge for ink-based TUIs (claude code). Some Ink renderers ignore the
         // very first SIGWINCH if it arrives mid-bootstrap; a delayed re-fit + forced PTY
         // resize ensures the final cols/rows are picked up cleanly even if xterm's own
@@ -654,6 +667,7 @@ export function TerminalTab({ tab, background, isActive, gitLazyPolling, gitChan
         onData.onmessage = () => {};
         onExit.onmessage = () => {};
         shells.delete(id);
+        stopReceiving();
         if (resizeTimer) window.clearTimeout(resizeTimer);
         onDataDisposable.dispose();
         onResizeDisposable.dispose();

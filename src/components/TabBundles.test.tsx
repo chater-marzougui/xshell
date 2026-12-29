@@ -17,7 +17,7 @@ const tabs = [tab("a", { bundleId: "x" }), tab("b", { bundleId: "x" }), tab("c")
 function bar(more: any = {}, bundle: any = {}) {
   const host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
-  const actions = { create: vi.fn(() => "new"), put: vi.fn(), rename: vi.fn(), recolor: vi.fn(), fold: vi.fn(), remove: vi.fn() };
+  const actions = { create: vi.fn(() => "new"), put: vi.fn(), rename: vi.fn(), recolor: vi.fn(), fold: vi.fn(), remove: vi.fn(), setTeam: vi.fn(), createTeam: vi.fn() };
   const props: any = {
     tabs, entries: tabs.map(t => ({ kind: "tab", id: t.id, tab: t })), bundles: [{ id: "x", name: "acme", color: "#123456", ...bundle }], bundleActions: actions,
     tabStatus: {}, closingTabIds: new Set(), activeTabId: "c", projectIcons: {}, pinnedProjects: [], openSessionIds: new Set(), installedAgents: {}, defaultShell: "pwsh", onSelectTab: vi.fn(), ...more,
@@ -68,12 +68,20 @@ test("the menu of a tab makes a bundle, adds to one and takes out", () => {
 test("the label can be renamed, recolored and dissolved", () => {
   const { host, chip, actions } = bar();
   const items = menu(chip);
-  expect(items.map(i => i.textContent)).toEqual(["Rename", "Change color", "Fold", "Ungroup"]);
+  expect(items.map(i => i.textContent)).toEqual(["Rename", "Change color", "Fold", "Make it a team", "Ungroup"]);
   click(items[1]); expect(actions.recolor).toHaveBeenCalledWith("x");
-  click(menu(chip)[3]); expect(actions.remove).toHaveBeenCalledWith("x");
+  click(menu(chip)[3]); expect(actions.setTeam).toHaveBeenCalledWith("x", {});
+  click(menu(chip)[4]); expect(actions.remove).toHaveBeenCalledWith("x");
   click(menu(chip)[0]);
   const input = host.querySelector<HTMLInputElement>(".tab-bundle-rename input")!;
   act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "team"); input.dispatchEvent(new Event("input", { bubbles: true })); });
   act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
   expect(actions.rename).toHaveBeenCalledWith("x", "team");
+});
+test("a team is marked, and its panel can be hidden and shown", () => {
+  const { chip, actions } = bar({}, { team: { hidden: true } });
+  expect(chip.querySelector("[aria-label=Team]")).not.toBeNull();
+  const item = menu(chip).find(i => i.textContent === "Show team panel")!;
+  click(item);
+  expect(actions.setTeam).toHaveBeenCalledWith("x", { hidden: false });
 });

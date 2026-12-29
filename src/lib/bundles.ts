@@ -1,7 +1,7 @@
 // Tabs that stand together in the tab bar under one label, which folds them. (`Group` is a split view.)
 import type { Tab } from "../types";
 
-export interface Bundle { id: string; name: string; color: string; folded?: boolean }
+export interface Bundle { id: string; name: string; color: string; folded?: boolean; team?: { hidden?: boolean } }
 type Entry = { kind: "group"; id: string } | { kind: "tab"; id: string; tab: Tab };
 
 // White text reads on all of them.
