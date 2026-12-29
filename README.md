@@ -125,6 +125,7 @@ More agents are on the way — the registry is built to grow.
 
 **Fixes and speed**
 - Much less memory with many tabs open, and long chats load only what is new.
+- Starts faster with many past chats, and checks less while the window is minimized (ideas from DinkoAbdic's work on the original).
 - A tab shows when its program ended, and with which code.
 - Safer opening of links, git paths with spaces and accents, titles of newer Codex sessions, and many smaller fixes.
 
