@@ -42,3 +42,12 @@ export function renameFile(state: OpenFiles, from: string, to: string): OpenFile
     active: state.active === from ? to : state.active,
   };
 }
+
+// Shows a file beside the terminal of a tab, from outside of it.
+const SHOW = "xshell-show-file";
+export const showFile = (tabId: string, path: string) => window.dispatchEvent(new CustomEvent(SHOW, { detail: { tabId, path } }));
+export function onShowFile(tabId: string, show: (path: string) => void): () => void {
+  const listen = (e: Event) => { const { detail } = e as CustomEvent<{ tabId: string; path: string }>; if (detail.tabId === tabId) show(detail.path); };
+  window.addEventListener(SHOW, listen);
+  return () => window.removeEventListener(SHOW, listen);
+}

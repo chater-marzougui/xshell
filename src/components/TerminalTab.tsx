@@ -14,7 +14,7 @@ import { isDeleted, joinRepo, useEditors } from "../lib/editors";
 import { CommitBox } from "./CommitBox";
 import { TerminalFind } from "./TerminalFind";
 import { QuickOpen } from "./QuickOpen";
-import { fileKey as openFileKey, openFile } from "../lib/openFiles";
+import { fileKey as openFileKey, onShowFile, openFile } from "../lib/openFiles";
 import { useOpenFiles } from "../hooks/useOpenFiles";
 import type { DiffMode } from "../lib/diff";
 import { fileLinkProvider, fileUrlPath } from "../lib/fileLinks";
@@ -218,6 +218,7 @@ export function TerminalTab({ tab, background, isActive, gitLazyPolling, gitChan
   // null = share the space evenly with the terminal, until the user drags the splitter.
   const [viewerWidth, setViewerWidth] = useState<number | null>(null);
   const openInViewer = useCallback<OpenPath>((path, opts) => changeFiles(s => openFile(s, path, opts)), [changeFiles]);
+  useEffect(() => onShowFile(tab.id, path => openInViewer(path, { keep: true })), [tab.id, openInViewer]);
   const [repoRoot, setRepoRoot] = useState(tab.projectPath || "");
   useEffect(() => {
     if (tab.projectPath) invoke<string>("get_git_root", { cwd: tab.projectPath }).then(setRepoRoot).catch(() => {});
@@ -633,7 +634,7 @@ export function TerminalTab({ tab, background, isActive, gitLazyPolling, gitChan
         // user's default shell setting, so claude runs under the shell the user picked.
         const effectiveShellId = tabRef.current.shellId || (shellMode === "claude" ? defaultShellId : null);
         const shellCommand = effectiveShellId ? (getShellById(effectiveShellId)?.command || null) : null;
-        await invoke("spawn_terminal", { id, sessionId: tabRef.current.sessionId || null, cwd: tabRef.current.projectPath || ".", cols: term.cols, rows: term.rows, shellMode, shellCommand, shellId: effectiveShellId, agent: tabRef.current.agent || null, leads: !!tabRef.current.leads, fullscreenRendering, forceSyncOutput, onData, onExit });
+        await invoke("spawn_terminal", { id, sessionId: tabRef.current.sessionId || null, cwd: tabRef.current.projectPath || ".", cols: term.cols, rows: term.rows, shellMode, shellCommand, shellId: effectiveShellId, agent: tabRef.current.agent || null, leads: !!tabRef.current.leads, askOnly: !!tabRef.current.source?.close, fullscreenRendering, forceSyncOutput, onData, onExit });
         // Typed rather than passed to the shell: it is in the history to connect again.
         if (tabRef.current.sshHost) await invoke("write_terminal", { id, data: `ssh ${tabRef.current.sshHost}\r` });
         if (shells.get(id) === "starting") typeWhenStarted(id, tabRef.current);

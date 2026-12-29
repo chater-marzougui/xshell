@@ -307,6 +307,7 @@ export interface Tab {
   agent?: 'claude' | 'codex' | 'cursor' | 'opencode' | 'antigravity'; // which agent CLI the tab hosts; default 'claude'
   groupId?: string; // when set, the tab is a member of a group (not standalone in the tab bar)
   startNow?: boolean; // starts its agent without being shown first; never restored
+  source?: { team: string; close: boolean; last?: string }; // an older chat that a team's orchestrator asks during the handover; `close`: opened for that, `last`: when it was last used
   leads?: boolean; // its agent leads the team it is in (lib/teamWork.ts)
   bundleId?: string; // the bundle (lib/bundles.ts) it stands in; of a split view, the one of its first tab
   lastActiveAt?: number; // ms epoch — bumped whenever the tab becomes the focused leaf; drives "recent" sort in the tab search dialog

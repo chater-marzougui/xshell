@@ -4,11 +4,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Tab } from "../types";
 
-const io = vi.hoisted(() => ({ requests: [] as any[], answers: [] as any[], said: "Done" as string | null, busy: false, saved: undefined as any, slow: 0 }));
+const io = vi.hoisted(() => ({ requests: [] as any[], answers: [] as any[], said: "Done" as string | null, busy: false, saved: undefined as any, slow: 0, files: {} as Record<string, any[]> }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: async (cmd: string, a: any) => {
   if (cmd === "take_team_requests") return io.requests.splice(0);
   if (cmd === "answer_team_request") { io.answers.push(a); return; }
   if (cmd === "last_words") { if (io.slow) await new Promise(r => setTimeout(r, io.slow)); return io.said; }
+  if (cmd === "get_git_status") return { ahead: 0, files: io.files[a.cwd] ?? [] };
   if (cmd === "terminal_is_busy") return io.busy;
 } }));
 vi.mock("@tauri-apps/plugin-store", () => ({ load: async () => ({ get: async () => io.saved, set: async (_: string, v: any) => { io.saved = v; } }) }));
@@ -35,7 +36,7 @@ const later = async (ms = 600) => { await act(async () => { await vi.advanceTime
 const ask = async (command: string, agent = "", text = "", from = "lead") => { io.requests.push({ tab: from, id: "r", command, agent, text }); await later(); return io.answers[io.answers.length - 1]; };
 const ready = new Set(["lead", "shop", "site", "shop+"]);
 beforeEach(async () => {
-  vi.useFakeTimers(); Object.assign(io, { requests: [], answers: [], said: "Done", busy: false, saved: undefined, slow: 0 });
+  vi.useFakeTimers(); Object.assign(io, { requests: [], answers: [], said: "Done", busy: false, saved: undefined, slow: 0, files: {} });
   p.open = new Set(["lead", "shop", "site"]); p.unsent.clear(); p.sent = []; replace.mockClear();
   state = { tabs: [tab("lead", { leads: true }), tab("shop"), tab("site")], tabStatus: {}, reporting: ready };
   root = createRoot(document.createElement("div"));
@@ -162,4 +163,29 @@ test("with an answer the leader hears who waits for the user", async () => {
   expect(p.sent.filter(s => s[0] === "lead")).toEqual([]); // nothing it could do about it
   await show({ tabStatus: { site: "waiting" } }); await later(); await later();
   expect(last()[1]).toMatch(/<answer from="shop">.*- site: it waits for the user to answer a question/s);
+});
+test("the handover: questions only, a warning when a project changes, then the leader takes over", async () => {
+  await settled();
+  await act(async () => { await got.handover("x", "all of it"); });
+  await later();
+  expect(p.sent).toEqual([["lead", expect.stringMatching(/<user>\nall of it\n<\/user>.*team-notes-acme\.md/s)]]);
+  await settled();
+  await ask("send", "shop", "state?");
+  expect(last()[1]).toMatch(/Change nothing/);
+  io.files["C:\\p\\shop"] = [{ path: "new/", status: "?" }];
+  io.files["C:\\p\\site"] = [{ path: ".agents/", status: "?" }, { path: ".agents/team-notes-acme.md", status: "?" }]; // ours
+  await show({ tabStatus: { shop: "working" } }); await show({ tabStatus: {} }); await later(); await later();
+  expect(got.work.x.handover!.changed).toEqual(["C:\\p\\shop"]);
+  await settled();
+  act(() => got.endHandover("x", true)); await later();
+  expect(p.sent).toEqual([["lead", expect.stringContaining('pressed "Take over"')]]);
+  await settled(); await ask("send", "shop", "fix it");
+  expect(last()[1]).not.toMatch(/Change nothing/);
+});
+test("a leader in a new chat hears about the notes, and about a handover that is not done", async () => {
+  await settled();
+  await act(async () => { await got.handover("x", "all of it"); }); await later(); await settled();
+  await show({ tabs: [tab("lead", { leads: true, sessionId: "next" }), tab("shop")] }); await later();
+  expect(p.sent).toHaveLength(1);
+  expect(last()[1]).toMatch(/xshell-team help.*team-notes-acme.*<user>/s);
 });

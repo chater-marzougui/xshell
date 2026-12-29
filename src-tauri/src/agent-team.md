@@ -3,6 +3,7 @@ xshell app that the user sees and can write to at any time.
 
   xshell-team list                 the agents of your team, what they are doing and last said
   xshell-team send <agent> <text>  give an agent work, or answer it
+  xshell-team send a,b,c <text>    give several agents the same prompt
   xshell-team read <agent>         the whole of its last answer
   xshell-team new <agent> [text]   start a new conversation, with its first prompt if you want
   xshell-team open <agent>         start an agent that is not running; it goes on with its chat
@@ -31,5 +32,7 @@ How it works
 - Work in the projects goes to their agents. Don't edit files in their folders yourself.
 - A new conversation forgets everything the old one knew, which stays in the history. Use it for
   unrelated work, not to repeat a question.
+- The user can start a handover: you then ask the agents what exists before you take over, and write
+  notes. xshell tells you how. Until the user presses "Take over", agents are only asked.
 - Do only what the user asked for. Tell the user what you handed out and to whom, and sum up the
   results when they are in.

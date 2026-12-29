@@ -7,7 +7,7 @@ import type { Tab } from "../../types";
 const words = vi.hoisted(() => ({ said: "All **14** tests pass." as string | null }));
 const invoke = vi.hoisted(() => vi.fn(async (cmd: string): Promise<any> => cmd === "last_words" ? words.said : null));
 const p = vi.hoisted(() => ({ sendPrompt: vi.fn(async (): Promise<string> => "sent"), hasUnsent: vi.fn(() => false), interrupt: vi.fn(), userTalked: vi.fn(), listeners: new Set<(id: string) => void>(), onTalk: (l: any) => { p.listeners.add(l); return () => p.listeners.delete(l); } }));
-const teamWork = { work: {} as any, holds: {} as any, heard: 0, set: vi.fn(), release: vi.fn(), drop: vi.fn(), report: vi.fn(), moved: vi.fn() };
+const teamWork = { work: {} as any, holds: {} as any, heard: 0, set: vi.fn(), release: vi.fn(), drop: vi.fn(), report: vi.fn(), moved: vi.fn(), handover: vi.fn(), endHandover: vi.fn() };
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("@tauri-apps/plugin-store", () => ({ load: vi.fn(() => Promise.resolve({ set: vi.fn(), get: vi.fn() })) }));
 vi.mock("../../lib/prompting", () => p);
@@ -19,9 +19,9 @@ beforeEach(() => { host = document.body.appendChild(document.createElement("div"
 afterEach(() => { act(() => root.unmount()); document.body.innerHTML = ""; });
 
 const tab = (id: string, over: Partial<Tab> = {}): Tab => ({ id, type: "terminal", title: id, sessionId: `s-${id}`, projectPath: `C:\\p\\${id}`, projectName: id, agent: "claude", bundleId: "x", ...over });
-const on = { open: vi.fn(), renew: vi.fn(), add: vi.fn(), hide: vi.fn() };
+const on = { open: vi.fn(), renew: vi.fn(), add: vi.fn(), hide: vi.fn(), handover: vi.fn(), notes: vi.fn(async () => false), end: vi.fn() };
 const show = async (more: any = {}) => {
-  await act(async () => { root.render(<TeamPanel teamWork={teamWork} team={{ id: "x", name: "acme", color: "#123456", team: {} }} members={[tab("mind"), tab("car")]} tabStatus={{ car: "waiting" }} reporting={new Set(["mind", "car"])} projectIcons={{}} activeTabId="mind" onOpen={on.open} onRenew={on.renew} onAdd={on.add} onHide={on.hide} {...more} />); });
+  await act(async () => { root.render(<TeamPanel teamWork={teamWork} team={{ id: "x", name: "acme", color: "#123456", team: {} }} members={[tab("mind"), tab("car")]} tabStatus={{ car: "waiting" }} reporting={new Set(["mind", "car"])} projectIcons={{}} activeTabId="mind" onOpen={on.open} onRenew={on.renew} onAdd={on.add} onHide={on.hide} onHandover={on.handover} onNotes={on.notes} onEndHandover={on.end} {...more} />); });
   return [...host.querySelectorAll<HTMLElement>(".team-member")];
 };
 const button = (el: Element, name: string) => [...el.querySelectorAll("button")].find(b => b.textContent === name);
@@ -161,4 +161,28 @@ test("the project is the headline, its chat stands below", async () => {
   expect(mind.querySelector(".team-project")!.textContent).toBe("Questions about car");
   const [bare] = await show({ members: [tab("mind", { title: "Notes", projectName: undefined })] });
   expect(bare.querySelector(".team-title")!.textContent).toBe("Notes");
+});
+test("the handover is started, watched and confirmed from the panel", async () => {
+  await led({}, {});
+  expect(button(host, "Open notes")).toBeUndefined();
+  await click(button(host, "Hand over")!);
+  expect(on.handover).toHaveBeenCalled();
+  await led({ notes: "C:\\n.md", handover: { words: "", before: {}, changed: ["C:\\p\\mind"] } }, {});
+  expect(button(host, "Hand over")).toBeUndefined();
+  expect(host.querySelector(".team-handover [role=alert]")!.textContent).toContain("began: mind.");
+  await click(button(host, "Open notes")!);
+  expect(on.notes).toHaveBeenCalled();
+  expect(host.querySelector("[role=status]")!.textContent).toContain("not written them yet");
+  await click(button(host, "Take over")!);
+  expect(on.end).toHaveBeenLastCalledWith(true);
+  await click(button(host, "Stop handover")!);
+  expect(on.end).toHaveBeenLastCalledWith(false);
+  await led({ notes: "C:\\n.md" }, {});
+  expect(button(host, "Open notes")).toBeTruthy();
+  expect(button(host, "Take over")).toBeUndefined();
+});
+test("a chat that is only asked keeps its conversation", async () => {
+  const [mind] = await show({ members: [tab("mind", { source: { team: "x", close: true } })] });
+  expect(mind.textContent).toContain("Only asked");
+  expect(button(mind, "New conversation")).toBeUndefined();
 });

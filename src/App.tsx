@@ -51,7 +51,10 @@ import { useBundles } from "./hooks/useBundles";
 import { bundleOf, gathered, putIn } from "./lib/bundles";
 import { TeamDialog, type Picked } from "./components/team/TeamDialog";
 import { useTeamWork } from "./hooks/useTeamWork";
-import { leaderOf } from "./lib/teamWork";
+import { leaderOf, membersOf } from "./lib/teamWork";
+import { HandoverDialog, type Source } from "./components/team/HandoverDialog";
+import { showFile } from "./lib/openFiles";
+import { folderName } from "./lib/team";
 import { TeamPanel } from "./components/team/TeamPanel";
 import { useKeepAwake } from "./hooks/useKeepAwake";
 import { alertText, type TabStatus } from "./lib/tabStatus";
@@ -1039,6 +1042,7 @@ export default function App() {
 
   // ── Teams ─────────────────────────────────────────────────────────
   const [teamDialog, setTeamDialog] = useState<{ id?: string } | null>(null); // with an id: adds to that team
+  const [handoverOf, setHandoverOf] = useState<string | null>(null); // the team whose dialog is open
   const teamAt = tabs.find(t => t.id === (groups.some(g => g.id === activeTabId) ? activeLeafByGroup[activeTabId] ?? visibleTabIds[0] : activeTabId));
   const team = bundles.find(b => b.team && !teamAt?.pinned && b.id === teamAt?.bundleId);
   // An agent's tab for a project: starts at once, also when nobody looks at it.
@@ -1066,8 +1070,8 @@ export default function App() {
   const replaceTab = (id: string, keepChat: boolean): string | null => {
     const old = tabsRef.current.find(t => t.id === id);
     if (!old) return null;
-    const { customTitle, bundleId, groupId, leads, sessionId, title } = old;
-    const next = agentTab({ name: old.projectName ?? "", path: old.projectPath ?? "" }, old.agent ?? "claude", { customTitle, bundleId, groupId, leads, ...(keepChat && sessionId && { sessionId, title }) });
+    const { customTitle, bundleId, groupId, leads, source, sessionId, title } = old;
+    const next = agentTab({ name: old.projectName ?? "", path: old.projectPath ?? "" }, old.agent ?? "claude", { customTitle, bundleId, groupId, leads, source, ...(keepChat && sessionId && { sessionId, title }) });
     dropTab(id);
     setTabs(prev => prev.map(t => t.id === id ? next : t));
     setGroups(prev => prev.map(g => g.id === groupId ? { ...g, layout: swapLeaf(g.layout, id, next.id) } : g));
@@ -1076,6 +1080,28 @@ export default function App() {
     return next.id;
   };
   const teamWork = useTeamWork({ ready: tabsRestored, tabs, bundles, tabStatus, reporting, projects: projectIcons, unsaved: id => unsaved(id).length > 0, replace: replaceTab });
+  // Older chats: an open one stays where it is, one from history gets a tab, which starts when it is asked.
+  const beginHandover = async (teamId: string, words: string, sources: Source[]) => {
+    setHandoverOf(null);
+    const open = new Map(sources.flatMap(s => s.tab ? [[s.tab.id, s.last] as const] : []));
+    const made = sources.flatMap(({ tab, session: s, last }) => tab || !s ? [] : [agentTab({ name: folderName(s.project_path), path: s.project_path }, (s.agent ?? "claude") as AgentId, { sessionId: s.id, title: s.title, bundleId: teamId, startNow: undefined, source: { team: teamId, close: true, last } })]);
+    setTabs(prev => [...prev.map(t => open.has(t.id) ? { ...t, source: { team: teamId, close: false, last: open.get(t.id) } } : t), ...made]);
+    await teamWork.handover(teamId, words);
+  };
+  const endHandover = (teamId: string, done: boolean) => {
+    teamWork.endHandover(teamId, done);
+    const asked = tabsRef.current.filter(t => t.source?.team === teamId);
+    setTabs(prev => prev.map(t => t.source?.team === teamId ? { ...t, source: undefined } : t));
+    for (const t of asked) if (t.source!.close && !unsaved(t.id).length) closeTab(t.id);
+  };
+  const openNotes = async (leader: Tab, notes: string) => {
+    const root = leader.projectPath ?? "";
+    const [found] = await invoke<(string | null)[]>("resolve_paths", { root, printed: [notes] }).catch(() => [null]);
+    if (!found) return false;
+    handleSelectTab(leader.id);
+    showFile(leader.id, found);
+    return true;
+  };
   const renewChat = (id: string) => beforeDiscarding(unsaved(id).map(u => u.path), () => {
     const next = replaceTab(id, false);
     if (next) teamWork.moved(id, next);
@@ -1432,10 +1458,14 @@ export default function App() {
         })}
       </div>
       {team && !team.team?.hidden && !showSettings && !showHome && (
-        <TeamPanel key={team.id} team={team} members={tabs.filter(t => t.bundleId === team.id && !t.pinned)} tabStatus={tabStatus} reporting={reporting} projectIcons={projectIcons} activeTabId={teamAt!.id} leader={leaderOf(tabs, team.id)} teamWork={teamWork}
-          onOpen={handleSelectTab} onRenew={renewChat} onAdd={() => setTeamDialog({ id: team.id })} onHide={() => bundleActions.setTeam(team.id, { ...team.team, hidden: true })} />
+        <TeamPanel key={team.id} team={team} members={leaderOf(tabs, team.id) ? [leaderOf(tabs, team.id)!, ...membersOf(tabs, team.id, projectIcons).map(m => m.tab)] : membersOf(tabs, team.id, projectIcons).map(m => m.tab)} tabStatus={tabStatus} reporting={reporting} projectIcons={projectIcons} activeTabId={teamAt!.id} leader={leaderOf(tabs, team.id)} teamWork={teamWork}
+          onOpen={handleSelectTab} onRenew={renewChat} onHandover={() => setHandoverOf(team.id)} onEndHandover={done => endHandover(team.id, done)} onNotes={async () => { const leader = leaderOf(tabs, team.id), notes = teamWork.work[team.id]?.notes; return !!leader && !!notes && openNotes(leader, notes); }} onAdd={() => setTeamDialog({ id: team.id })} onHide={() => bundleActions.setTeam(team.id, { ...team.team, hidden: true })} />
       )}
       </div>
+      {handoverOf && leaderOf(tabs, handoverOf) && (
+        <HandoverDialog leader={leaderOf(tabs, handoverOf)!} tabs={tabs} members={membersOf(tabs, handoverOf, projectIcons).map(({ tab, handle }) => ({ tab, name: projectIcons[(tab.projectPath ?? "").toLowerCase()]?.customName || tab.projectName || handle }))}
+          onDone={(words, sources) => beginHandover(handoverOf, words, sources)} onCancel={() => setHandoverOf(null)} />
+      )}
       {teamDialog && (() => {
         const to = bundles.find(b => b.id === teamDialog.id);
         return <TeamDialog projects={userProjects} projectIcons={projectIcons} tabs={tabs} agents={AGENT_IDS.filter(a => installedAgents[a])} defaultAgent={defaultAgent}

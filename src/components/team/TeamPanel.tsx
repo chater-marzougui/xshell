@@ -4,7 +4,7 @@ import { X } from "lucide-react";
 import type { Bundle } from "../../lib/bundles";
 import { hasUnsent, interrupt, onTalk, sendPrompt, userTalked } from "../../lib/prompting";
 import { excerpt, type TabStatus } from "../../lib/tabStatus";
-import { memberState, STATE_LABEL } from "../../lib/team";
+import { folderName, memberState, STATE_LABEL } from "../../lib/team";
 import { EMPTY, type Outgoing } from "../../lib/teamWork";
 import type { Held as Hold, TeamWork } from "../../hooks/useTeamWork";
 import type { ProjectSettings, Tab } from "../../types";
@@ -22,6 +22,9 @@ interface Props {
   teamWork: TeamWork;
   onOpen: (tabId: string) => void;
   onRenew: (tabId: string) => void;
+  onHandover: () => void;
+  onNotes: () => Promise<boolean>; // false: they are not written yet
+  onEndHandover: (done: boolean) => void;
   onAdd: () => void;
   onHide: () => void;
 }
@@ -29,7 +32,7 @@ interface Props {
 const SHORT_TURN_MS = 5_000; // one that is over before it was seen at work
 const UNSENT = "You have unsent text in its tab.";
 
-function Member({ tab, status, reports, projectIcons, active, onOpen, onRenew, heard, role, children }: { heard: number; role?: string; children?: ReactNode; tab: Tab; status?: TabStatus; reports: boolean; projectIcons: Record<string, ProjectSettings>; active: boolean; onOpen: () => void; onRenew: () => void }) {
+function Member({ tab, status, reports, projectIcons, active, onOpen, onRenew, only, heard, role, children }: { only?: boolean; heard: number; role?: string; children?: ReactNode; tab: Tab; status?: TabStatus; reports: boolean; projectIcons: Record<string, ProjectSettings>; active: boolean; onOpen: () => void; onRenew: () => void }) {
   const state = memberState(tab, status, reports);
   const { title: chat, subtitle: project, icon } = tabLook(tab, projectIcons);
   const [title, subtitle] = project ? [project, chat] : [chat]; // chats are often named after what another project asked
@@ -79,7 +82,7 @@ function Member({ tab, status, reports, projectIcons, active, onOpen, onRenew, h
       <div className="team-acts">
         <button className={`btn ${state === "waiting" ? "btn-primary" : ""}`} onClick={onOpen}>{state === "waiting" ? "Answer" : "Open tab"}</button>
         {working && (agent === "claude" || agent === "codex") && <button className="btn" onClick={() => interrupt(tab.id)}>Stop</button>}
-        {!working && !waiting && state !== "starting" && <button className="btn" onClick={renew}>New conversation</button>}
+        {!only && !working && !waiting && state !== "starting" && <button className="btn" onClick={renew}>New conversation</button>}
       </div>
       {state !== "waiting" && state !== "starting" && (
         <textarea rows={1} aria-label={`Message to ${title}`} placeholder="Write to this agent" value={text} onChange={e => setText(e.target.value)}
@@ -111,8 +114,10 @@ function Held({ item, held: { why, now }, approve, onSend, onDrop }: { item: Out
 }
 
 // Beside the terminals of a team: its agents, what they do, and a place to write to each.
-export function TeamPanel({ team, members, tabStatus, reporting, projectIcons, activeTabId, leader, teamWork, onOpen, onRenew, onAdd, onHide }: Props) {
+export function TeamPanel({ team, members, tabStatus, reporting, projectIcons, activeTabId, leader, teamWork, onOpen, onRenew, onHandover, onNotes, onEndHandover, onAdd, onHide }: Props) {
   const work = teamWork.work[team.id] ?? EMPTY;
+  const [noNotes, setNoNotes] = useState(false);
+  const { handover, notes } = work, held = teamWork.holds[team.id];
   const answers = work.reports.filter(r => r.kind === "answer").length;
   return (
     <aside className="team-panel" aria-label={`Team ${team.name}`}>
@@ -140,8 +145,25 @@ export function TeamPanel({ team, members, tabStatus, reporting, projectIcons, a
           </div>
         </>
       )}
+      {(handover || leader) && (
+        <div className="team-handover">
+          {handover ? <>
+            <strong>Handover</strong>
+            <p>It asks the agents, then writes the notes. Read and correct them, then let it take over. Until then the agents are only asked.</p>
+            {handover.changed?.length ? <p className="team-problem" role="alert">Changed files since it began: {handover.changed.map(p => projectIcons[p.toLowerCase()]?.customName || folderName(p)).join(", ")}. If that was not you, look at it before you go on.</p> : null}
+            {!answers && held && <p>Its next message waits: {held.why}</p>}
+          </> : null}
+          <div className="team-acts">
+            {!handover && <button className="btn" title="Let it learn what exists from you and your chats" onClick={onHandover}>Hand over</button>}
+            {notes && <button className="btn" onClick={async () => setNoNotes(!await onNotes())}>Open notes</button>}
+            {handover && <button className="btn btn-primary" onClick={() => onEndHandover(true)}>Take over</button>}
+            {handover && <button className="btn" onClick={() => onEndHandover(false)}>Stop handover</button>}
+          </div>
+          {noNotes && <p role="status">The orchestrator has not written them yet.</p>}
+        </div>
+      )}
       {members.filter(t => t.shellMode !== "raw" && t !== leader).map(tab => (
-        <Member key={tab.id} heard={teamWork.heard} tab={tab} status={tabStatus[tab.id]} reports={reporting.has(tab.id)} projectIcons={projectIcons} active={tab.id === activeTabId} onOpen={() => onOpen(tab.id)} onRenew={() => onRenew(tab.id)}>
+        <Member key={tab.id} only={!!tab.source} role={tab.source && "Only asked"} heard={teamWork.heard} tab={tab} status={tabStatus[tab.id]} reports={reporting.has(tab.id)} projectIcons={projectIcons} active={tab.id === activeTabId} onOpen={() => onOpen(tab.id)} onRenew={() => onRenew(tab.id)}>
           {work.out.filter(o => o.to === tab.id && teamWork.holds[o.id]).map(o => <Held key={o.id} item={o} held={teamWork.holds[o.id]} approve={!!work.ask && !o.ok} onSend={() => teamWork.release(team.id, o.id)} onDrop={() => teamWork.drop(team.id, o.id)} />)}
         </Member>
       ))}

@@ -1975,7 +1975,7 @@ fn resolve_gitbash_path() -> Option<PathBuf> {
 // the backlog and inject a hard reset rather than slice a CSI sequence in half.
 
 #[tauri::command]
-fn spawn_terminal(app: tauri::AppHandle, state: State<'_, AppState>, id: String, session_id: Option<String>, cwd: String, cols: u16, rows: u16, shell_mode: Option<String>, shell_command: Option<String>, shell_id: Option<String>, agent: Option<String>, leads: Option<bool>, fullscreen_rendering: Option<bool>, force_sync_output: Option<bool>, on_data: Channel<Response>, on_exit: Channel<i32>) -> Result<(), String> {
+fn spawn_terminal(app: tauri::AppHandle, state: State<'_, AppState>, id: String, session_id: Option<String>, cwd: String, cols: u16, rows: u16, shell_mode: Option<String>, shell_command: Option<String>, shell_id: Option<String>, agent: Option<String>, leads: Option<bool>, ask_only: Option<bool>, fullscreen_rendering: Option<bool>, force_sync_output: Option<bool>, on_data: Channel<Response>, on_exit: Channel<i32>) -> Result<(), String> {
     let pty_system = native_pty_system();
     let pair = pty_system.openpty(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 }).map_err(|e| format!("Failed to open PTY: {}", e))?;
 
@@ -2017,6 +2017,8 @@ fn spawn_terminal(app: tauri::AppHandle, state: State<'_, AppState>, id: String,
                 }
             }
         }
+        // Reopened to be asked what it knows: Claude Code changes nothing in plan mode.
+        if ask_only == Some(true) && agent_bin == "claude" { v.extend(["--permission-mode".into(), "plan".into()]); }
         // Last: it takes all arguments that follow.
         if leads == Some(true) && agent_bin == "claude" { v.extend(team::ALLOWED.map(String::from)); }
         v
