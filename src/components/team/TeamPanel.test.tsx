@@ -155,3 +155,10 @@ test("a turn too short to be seen at work is still shown", async () => {
     expect(mind.querySelector(".team-last")!.textContent).toBe("To the orchestrator");
   } finally { vi.useRealTimers(); }
 });
+test("the project is the headline, its chat stands below", async () => {
+  const [mind] = await show({ members: [tab("mind", { title: "Questions about car" })] });
+  expect(mind.querySelector(".team-title")!.textContent).toBe("mind");
+  expect(mind.querySelector(".team-project")!.textContent).toBe("Questions about car");
+  const [bare] = await show({ members: [tab("mind", { title: "Notes", projectName: undefined })] });
+  expect(bare.querySelector(".team-title")!.textContent).toBe("Notes");
+});

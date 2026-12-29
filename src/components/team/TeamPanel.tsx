@@ -31,7 +31,8 @@ const UNSENT = "You have unsent text in its tab.";
 
 function Member({ tab, status, reports, projectIcons, active, onOpen, onRenew, heard, role, children }: { heard: number; role?: string; children?: ReactNode; tab: Tab; status?: TabStatus; reports: boolean; projectIcons: Record<string, ProjectSettings>; active: boolean; onOpen: () => void; onRenew: () => void }) {
   const state = memberState(tab, status, reports);
-  const { title, subtitle, icon } = tabLook(tab, projectIcons);
+  const { title: chat, subtitle: project, icon } = tabLook(tab, projectIcons);
+  const [title, subtitle] = project ? [project, chat] : [chat]; // chats are often named after what another project asked
   const [text, setText] = useState("");
   const [sent, setSent] = useState("");
   const [said, setSaid] = useState<string | null>(null);
