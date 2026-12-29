@@ -169,7 +169,7 @@ A `.json` drawing is easy for an agent to make. Give it this example:
 
 ## Install
 
-**This fork**: download it from the [releases](https://github.com/chater-marzougui/xshell/releases/latest). Windows, macOS and Linux files are there, but only the Windows one is in daily use. It is not code-signed, so Windows shows a warning (*More info → Run anyway*), and it takes the place of an installed original xshell.
+**This fork**: download it from the [releases](https://github.com/chater-marzougui/xshell/releases/latest). Windows and Linux files are there, and only the Windows one is in daily use. A macOS file is not ready yet. It is not code-signed, so Windows shows a warning (*More info → Run anyway*), and it takes the place of an installed original xshell.
 
 Or build it yourself with [Node.js](https://nodejs.org/), [Rust](https://rustup.rs/) and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/):
 
