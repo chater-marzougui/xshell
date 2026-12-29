@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useLayoutEffect, useCallback } from "react";
+import { Fragment, useState, useEffect, useRef, useLayoutEffect, useCallback } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { X, Minus, Square, X as XIcon, Plus, ChevronDown, ChevronLeft, ChevronRight, Network, Pin, Terminal as TerminalIcon, Command, Settings, Bot } from "lucide-react";
 import { ShellIcon } from "./ShellIcon";
@@ -19,6 +19,8 @@ import { iconColor, lineColors } from "../lib/projectColor";
 import { groupStatus, type TabStatus } from "../lib/tabStatus";
 import { WorkingSprite } from "./WorkingSprite";
 import { tabLabels } from "../lib/tabNames";
+import { bundleAfterMove, bundleOf, putIn, type Bundle } from "../lib/bundles";
+import type { BundleActions } from "../hooks/useBundles";
 import { useTabShortcuts } from "../hooks/useTabShortcuts";
 import { matches, shortcutLabel, useShortcuts, withKeys } from "../lib/shortcuts";
 
@@ -42,12 +44,12 @@ function TabMenu({ x, y, items, onClose }: { x: number; y: number; items: ([stri
 }
 
 // Enter or clicking elsewhere keeps the name, Escape drops it.
-function RenameInput({ name, onDone }: { name: string; onDone: (name: string | null) => void }) {
+function RenameInput({ name, onDone, label = "Tab name", placeholder = "Automatic title" }: { name: string; onDone: (name: string | null) => void; label?: string; placeholder?: string }) {
   const [draft, setDraft] = useState(name);
   const done = useRef(false);
   const finish = (result: string | null) => { if (!done.current) { done.current = true; onDone(result); } };
   return (
-    <input autoFocus className="tab-group-rename-input" aria-label="Tab name" value={draft} placeholder="Automatic title"
+    <input autoFocus className="tab-group-rename-input" aria-label={label} value={draft} placeholder={placeholder}
       onFocus={(e) => e.target.select()} onChange={(e) => setDraft(e.target.value)} onBlur={() => finish(draft)}
       onKeyDown={(e) => { if (e.nativeEvent.isComposing) return; if (e.key === "Enter") finish(draft); else if (e.key === "Escape") finish(null); }}
       onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} />
@@ -100,6 +102,8 @@ interface TabBarProps {
   tabStatus: Record<string, TabStatus>;
   tabs: Tab[];
   entries: TabBarEntry[];
+  bundles?: Bundle[];
+  bundleActions?: BundleActions;
   closingTabIds: Set<string>;
   activeTabId: string;
   selectedProject: ProjectInfo | null;
@@ -292,7 +296,9 @@ function TabTooltip({ text, rect }: { text: string; rect: DOMRect }) {
   return <div className="tab-tooltip" ref={ref} style={style}>{text}</div>;
 }
 
-export function TabBar({ onPinTab, onRenameTab, leftovers, tabStatus, tabs, entries, closingTabIds, activeTabId, selectedProject, hoveredProjectPath, linkedProjectPath, activeTabProject, openSessionIds, projectIcons, pinnedProjects, sidebarCollapsed, defaultShell, installedAgents, updateAvailable, onExpandSidebar, onSelectTab, onCloseTab, onReorderTabs, onNewChat, onNewChatInActive, onNewShellInContext, onOpenSession, onNewShell, onRenameGroup, onGoHome, onOpenSettings, onToggleSidebar, onRunCommand, onSaveCommands }: TabBarProps) {
+const NO_BUNDLES: Bundle[] = [];
+
+export function TabBar({ onPinTab, onRenameTab, leftovers, tabStatus, tabs, entries, bundles = NO_BUNDLES, bundleActions, closingTabIds, activeTabId, selectedProject, hoveredProjectPath, linkedProjectPath, activeTabProject, openSessionIds, projectIcons, pinnedProjects, sidebarCollapsed, defaultShell, installedAgents, updateAvailable, onExpandSidebar, onSelectTab, onCloseTab, onReorderTabs, onNewChat, onNewChatInActive, onNewShellInContext, onOpenSession, onNewShell, onRenameGroup, onGoHome, onOpenSettings, onToggleSidebar, onRunCommand, onSaveCommands }: TabBarProps) {
   const appWindow = getCurrentWindow();
   const highlightPath = hoveredProjectPath || linkedProjectPath || selectedProject?.path || null;
   const [dropdown, setDropdown] = useState<{ rect: DOMRect; el: HTMLElement } | null>(null);
@@ -323,15 +329,28 @@ export function TabBar({ onPinTab, onRenameTab, leftovers, tabStatus, tabs, entr
   });
   const [menu, setMenu] = useState<{ x: number; y: number; id: string; tab?: Tab } | null>(null);
   const openMenu = (e: React.MouseEvent, id: string, tab?: Tab) => { e.preventDefault(); setTooltip(null); setMenu({ x: Math.min(e.clientX, window.innerWidth - 170), y: e.clientY, id, tab }); };
-  const showSlots = useTabShortcuts(entries.map(e => e.id), onSelectTab, isMac);
-  const slotNumber = (i: number) => showSlots && i < 9 ? <span className="tab-slot">{i + 1}</span> : null;
+  const bundleItems = (id: string, tab?: Tab): ([string, () => void] | false)[] => {
+    const entry = entries.find(e => e.id === id);
+    if (!bundleActions || !entry || tab?.pinned) return [];
+    const now = inBundle(entry);
+    return [
+      ["New tab group", () => startRename(bundleActions.create(id))],
+      ...bundles.filter(b => b.id !== now).map(b => [`Add to ${b.name}`, () => bundleActions.put(id, b.id)] as [string, () => void]),
+      !!now && ["Remove from group", () => bundleActions.put(id, undefined)],
+    ];
+  };
+  const [bundleMenu, setBundleMenu] = useState<{ x: number; y: number; bundle: Bundle } | null>(null);
+  const inBundle = (e: TabBarEntry) => bundleOf(e, tabs, bundles);
+  const shown = entries.filter(e => !bundles.find(b => b.id === inBundle(e))?.folded);
+  const showSlots = useTabShortcuts(shown.map(e => e.id), onSelectTab, isMac);
+  const slotNumber = (entry: TabBarEntry) => { const slot = shown.indexOf(entry); return showSlots && slot >= 0 && slot < 9 ? <span className="tab-slot">{slot + 1}</span> : null; };
   const scrollRef = useRef<HTMLDivElement>(null);
   const [overflow, setOverflow] = useState({ left: false, right: false });
 
   // Reorder tabs/groups within the bar. We reorder at the entry level (treating each
   // group as an atomic slot), then expand back to a flat `tabs` array so the existing
   // entry-derivation in App.tsx reproduces the new order.
-  const handleEntryReorder = useCallback((newEntries: TabBarEntry[]) => {
+  const handleEntryReorder = useCallback((newEntries: TabBarEntry[], moved: TabBarEntry) => {
     const tabsById = new Map(tabs.map(t => [t.id, t]));
     const tabsByGroup = new Map<string, Tab[]>();
     for (const t of tabs) {
@@ -352,8 +371,11 @@ export function TabBar({ onPinTab, onRenameTab, leftovers, tabStatus, tabs, entr
         for (const t of members) next.push(t);
       }
     }
-    if (next.length === tabs.length) onReorderTabs(next);
-  }, [tabs, onReorderTabs]);
+    if (next.length !== tabs.length) return;
+    const of = (e: TabBarEntry) => bundleOf(e, tabs, bundles);
+    const bundle = bundleAfterMove(newEntries, moved, of);
+    onReorderTabs(bundle === of(moved) ? next : putIn(next, moved.id, bundle));
+  }, [tabs, bundles, onReorderTabs]);
 
   const { dragIdx, overIdx, onPointerDown: onEntryPointerDown } = useDragReorder<TabBarEntry>({
     items: entries,
@@ -381,7 +403,7 @@ export function TabBar({ onPinTab, onRenameTab, leftovers, tabStatus, tabs, entr
     for (const child of Array.from(el.children)) ro.observe(child);
     el.addEventListener("scroll", checkOverflow);
     return () => { ro.disconnect(); el.removeEventListener("scroll", checkOverflow); };
-  }, [tabs.length]);
+  }, [tabs.length, bundles]);
 
   const scrollBy = (delta: number) => scrollRef.current?.scrollBy({ left: delta, behavior: "smooth" });
 
@@ -400,6 +422,26 @@ export function TabBar({ onPinTab, onRenameTab, leftovers, tabStatus, tabs, entr
   const showTooltip = (text: string, el: HTMLElement) => setTooltip({ text, rect: el.getBoundingClientRect() });
   const hideTooltip = () => setTooltip(null);
 
+  // The label before the first tab of a bundle. It folds and unfolds the tabs.
+  const bundleLabel = (bundle: Bundle) => {
+    const members = entries.filter(e => inBundle(e) === bundle.id);
+    const ids = members.flatMap(e => e.kind === "group" ? collectLeafIds(e.group.layout) : [e.id]);
+    const style = { "--bundle-color": bundle.color } as React.CSSProperties;
+    if (renamingId === bundle.id) return (
+      <div className="tab-bundle tab-bundle-rename" style={style}>
+        <RenameInput name={bundle.name} label="Group name" placeholder="Group name" onDone={(name) => { if (name?.trim()) bundleActions?.rename(bundle.id, name.trim()); setRenamingId(null); focusTerminal(); }} />
+      </div>
+    );
+    return (
+      <button className={`tab-bundle ${bundle.folded && members.some(e => e.id === activeTabId) ? "active" : ""}`} style={style} aria-expanded={!bundle.folded}
+        onClick={() => { hideTooltip(); bundleActions?.fold(bundle.id); focusTerminal(); }} onContextMenu={(e) => { e.preventDefault(); hideTooltip(); setBundleMenu({ x: Math.min(e.clientX, window.innerWidth - 170), y: e.clientY, bundle }); }}
+        onMouseEnter={(e) => showTooltip(bundle.folded ? "Show the tabs of this group" : "Fold this group", e.currentTarget)} onMouseLeave={hideTooltip}>
+        <span className="truncate">{bundle.name}</span>
+        {bundle.folded && <><span className="tab-bundle-count">{ids.length}</span><StatusDot status={groupStatus(ids.map(id => tabStatus[id]))} /></>}
+      </button>
+    );
+  };
+
   return (
     <div className="tab-bar">
       <button className="tb-sidebar-toggle" onClick={onToggleSidebar} onMouseEnter={(e) => showTooltip(sidebarCollapsed ? "Show sidebar" : "Hide sidebar", e.currentTarget)} onMouseLeave={hideTooltip} aria-label={sidebarCollapsed ? "Show sidebar" : "Hide sidebar"}>
@@ -414,6 +456,10 @@ export function TabBar({ onPinTab, onRenameTab, leftovers, tabStatus, tabs, entr
             const isDragging = dragIdx === i;
             const showDropBefore = dragIdx !== null && overIdx === i && overIdx !== dragIdx && overIdx !== dragIdx + 1;
             const showDropAfter = dragIdx !== null && overIdx === i + 1 && overIdx !== dragIdx && overIdx !== dragIdx + 1;
+            const bundle = bundles.find(b => b.id === inBundle(entry));
+            const label = bundle && (i === 0 || inBundle(entries[i - 1]) !== bundle.id) && bundleLabel(bundle);
+            if (bundle?.folded) return label && <Fragment key={`bundle-${bundle.id}`}>{label}</Fragment>;
+            const bundleLine = bundle && <span className="tab-bundle-line" style={{ background: bundle.color }} aria-hidden="true" />;
             if (entry.kind === "group") {
               const g = entry.group;
               const leafCount = collectLeafIds(g.layout).length;
@@ -421,10 +467,11 @@ export function TabBar({ onPinTab, onRenameTab, leftovers, tabStatus, tabs, entr
               const tooltipText = `${g.name} — ${leafCount} pane${leafCount === 1 ? "" : "s"}`;
               const isRenaming = renamingId === g.id;
               return (
-                <div key={g.id} data-idx={i} className={`tab-item tab-group-item ${isActive ? "active" : ""} ${isDragging ? "tab-dragging" : ""}`} onPointerDown={(e) => onEntryPointerDown(e, i)} onClick={() => { if (!isRenaming) onSelectTab(g.id); }} onDoubleClick={() => startRename(g.id)} onContextMenu={(e) => openMenu(e, g.id)} onMouseEnter={(e) => { if (!isRenaming) setTooltip({ text: tooltipText, rect: e.currentTarget.getBoundingClientRect() }); }} onMouseLeave={() => setTooltip(null)}>
+                <Fragment key={g.id}>{label}<div data-idx={i} className={`tab-item tab-group-item ${isActive ? "active" : ""} ${isDragging ? "tab-dragging" : ""}`} onPointerDown={(e) => onEntryPointerDown(e, i)} onClick={() => { if (!isRenaming) onSelectTab(g.id); }} onDoubleClick={() => startRename(g.id)} onContextMenu={(e) => openMenu(e, g.id)} onMouseEnter={(e) => { if (!isRenaming) setTooltip({ text: tooltipText, rect: e.currentTarget.getBoundingClientRect() }); }} onMouseLeave={() => setTooltip(null)}>
                   {showDropBefore && <div className="tab-drop-line tab-drop-line-before" />}
                   <ProjectLine paths={collectLeafIds(g.layout).map(id => tabs.find(t => t.id === id)?.projectPath)} projectIcons={projectIcons} />
-                  {slotNumber(i)}
+                  {bundleLine}
+                  {slotNumber(entry)}
                   <Layers size={13} className="tab-group-icon" />
                   <div className="tab-item-text">
                     {isRenaming ? (
@@ -439,7 +486,7 @@ export function TabBar({ onPinTab, onRenameTab, leftovers, tabStatus, tabs, entr
                     <X size={11} />
                   </div>
                   {showDropAfter && <div className="tab-drop-line tab-drop-line-after" />}
-                </div>
+                </div></Fragment>
               );
             }
             const tab = entry.tab;
@@ -450,10 +497,11 @@ export function TabBar({ onPinTab, onRenameTab, leftovers, tabStatus, tabs, entr
             const isRenaming = renamingId === tab.id;
             const tooltipText = displaySubtitle ? `${displayTitle} — ${displaySubtitle}` : displayTitle;
             return (
-              <div key={tab.id} data-idx={i} data-drag-id={tab.id} className={`tab-item ${tab.id === activeTabId ? "active" : ""} ${isClosing ? "tab-closing" : ""} ${isRawShell ? "tab-raw-shell" : `tab-agent-${tab.agent || "claude"}`} ${isDragging ? "tab-dragging" : ""}`} onPointerDown={(e) => onEntryPointerDown(e, i)} onClick={() => { if (!isClosing && !isRenaming) onSelectTab(tab.id); }} onDoubleClick={() => { if (!isClosing) startRename(tab.id); }} onContextMenu={(e) => { if (isClosing) e.preventDefault(); else openMenu(e, tab.id, tab); }} onMouseEnter={(e) => { if (!isRenaming) setTooltip({ text: tooltipText, rect: e.currentTarget.getBoundingClientRect() }); }} onMouseLeave={() => setTooltip(null)}>
+              <Fragment key={tab.id}>{label}<div data-idx={i} data-drag-id={tab.id} className={`tab-item ${tab.id === activeTabId ? "active" : ""} ${isClosing ? "tab-closing" : ""} ${isRawShell ? "tab-raw-shell" : `tab-agent-${tab.agent || "claude"}`} ${isDragging ? "tab-dragging" : ""}`} onPointerDown={(e) => onEntryPointerDown(e, i)} onClick={() => { if (!isClosing && !isRenaming) onSelectTab(tab.id); }} onDoubleClick={() => { if (!isClosing) startRename(tab.id); }} onContextMenu={(e) => { if (isClosing) e.preventDefault(); else openMenu(e, tab.id, tab); }} onMouseEnter={(e) => { if (!isRenaming) setTooltip({ text: tooltipText, rect: e.currentTarget.getBoundingClientRect() }); }} onMouseLeave={() => setTooltip(null)}>
                 {showDropBefore && <div className="tab-drop-line tab-drop-line-before" />}
                 <ProjectLine paths={[tab.projectPath]} projectIcons={projectIcons} />
-                {slotNumber(i)}
+                {bundleLine}
+                {slotNumber(entry)}
                 {icon}
                 <div className="tab-item-text">
                   {isRenaming
@@ -468,7 +516,7 @@ export function TabBar({ onPinTab, onRenameTab, leftovers, tabStatus, tabs, entr
                       <X size={11} />
                     </div>}
                 {showDropAfter && <div className="tab-drop-line tab-drop-line-after" />}
-              </div>
+              </div></Fragment>
             );
           })}
         </div>
@@ -507,7 +555,16 @@ export function TabBar({ onPinTab, onRenameTab, leftovers, tabStatus, tabs, entr
         <TabMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={[
           ["Rename", () => startRename(menu.id)],
           menu.tab && [menu.tab.pinned ? "Unpin" : "Pin", () => onPinTab(menu.id, !menu.tab!.pinned)],
+          ...bundleItems(menu.id, menu.tab),
           !menu.tab?.pinned && ["Close", () => onCloseTab(menu.id)],
+        ]} />
+      )}
+      {bundleMenu && (
+        <TabMenu x={bundleMenu.x} y={bundleMenu.y} onClose={() => setBundleMenu(null)} items={[
+          ["Rename", () => startRename(bundleMenu.bundle.id)],
+          ["Change color", () => bundleActions?.recolor(bundleMenu.bundle.id)],
+          [bundleMenu.bundle.folded ? "Unfold" : "Fold", () => bundleActions?.fold(bundleMenu.bundle.id)],
+          ["Ungroup", () => bundleActions?.remove(bundleMenu.bundle.id)],
         ]} />
       )}
       <div className="tab-bar-drag" data-tauri-drag-region />

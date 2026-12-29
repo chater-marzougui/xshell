@@ -47,6 +47,8 @@ import { countLeaves, collectLeafIds, insertLeaf, removeLeaf, setRatioAt, DropZo
 import { useUpdateCheck } from "./hooks/useUpdateCheck";
 import { useTabStatus } from "./hooks/useTabStatus";
 import { useBusyTabs } from "./hooks/useBusyTabs";
+import { useBundles } from "./hooks/useBundles";
+import { bundleOf, gathered } from "./lib/bundles";
 import { useKeepAwake } from "./hooks/useKeepAwake";
 import { alertText, type TabStatus } from "./lib/tabStatus";
 import { dropPathsAt } from "./lib/pathDrag";
@@ -1013,6 +1015,7 @@ export default function App() {
   // Memoized so the array reference is stable when tabs/groups don't change — the drag-reorder
   // hook in TabBar uses this as its `items` and would otherwise thrash its effect on every render.
   type Entry = { kind: "tab"; id: string; tab: Tab } | { kind: "group"; id: string; group: Group };
+  const [bundles, bundleActions] = useBundles(tabs, setTabs, tabsRestored);
   const entries: Entry[] = useMemo(() => {
     const seen = new Set<string>();
     const out: Entry[] = [];
@@ -1027,8 +1030,8 @@ export default function App() {
         out.push({ kind: "tab", id: t.id, tab: t });
       }
     }
-    return pinnedFirst(out);
-  }, [tabs, groups]);
+    return gathered(pinnedFirst(out), e => bundleOf(e, tabs, bundles));
+  }, [tabs, groups, bundles]);
 
   // Dissolve a group when it has 0 or 1 leaves left; 1-leaf groups are pointless.
   useEffect(() => {
@@ -1072,7 +1075,7 @@ export default function App() {
       if (countLeaves(group.layout) >= MAX_GROUP_LEAVES) return;
       const newLayout = insertLeaf(group.layout, targetTabId, draggedTabId, zone);
       setGroups(prev => prev.map(g => g.id === group.id ? { ...g, layout: newLayout } : g));
-      setTabs(prev => prev.map(t => t.id === draggedTabId ? { ...t, groupId: group.id } : t));
+      setTabs(prev => prev.map(t => t.id === draggedTabId ? { ...t, groupId: group.id, bundleId: target.bundleId } : t));
       setActiveTabId(group.id);
       setActiveLeafByGroup(prev => ({ ...prev, [group.id]: draggedTabId }));
     } else {
@@ -1087,7 +1090,7 @@ export default function App() {
         : [targetLeaf, draggedLeaf];
       const layout: LayoutNode = { kind: "split", direction, children, ratio: 0.5 };
       setGroups(prev => [...prev, { id, name, layout }]);
-      setTabs(prev => prev.map(t => (t.id === draggedTabId || t.id === targetTabId) ? { ...t, groupId: id } : t));
+      setTabs(prev => prev.map(t => (t.id === draggedTabId || t.id === targetTabId) ? { ...t, groupId: id, bundleId: target.bundleId } : t));
       setActiveTabId(id);
       setActiveLeafByGroup(prev => ({ ...prev, [id]: draggedTabId }));
     }
@@ -1285,7 +1288,7 @@ export default function App() {
           <span>Loading...</span>
         </div>
       )}
-      <TabBar onPinTab={(id, pinned) => setTabs(prev => prev.map(t => t.id === id ? { ...t, pinned } : t))} onRenameTab={(id, name, shown) => setTabs(prev => prev.map(t => t.id === id ? nameTab(t, name, shown) : t))} leftovers={<LeftoverButton {...leftovers} />} tabStatus={tabStatus} tabs={tabs} entries={entries} onRenameGroup={(id, name) => setGroups(prev => prev.map(g => g.id === id ? { ...g, name } : g))} closingTabIds={closingTabIds} activeTabId={activeTabId} selectedProject={selectedProject} hoveredProjectPath={hoveredProjectPath} linkedProjectPath={activeTabProjectPath} activeTabProject={contextProject} openSessionIds={new Set(tabs.filter(t => t.sessionId).map(t => t.sessionId!))} projectIcons={projectIcons} pinnedProjects={userProjects} sidebarCollapsed={sidebarCollapsed} defaultShell={defaultShell} installedAgents={installedAgents} updateAvailable={updateInfo.updateAvailable} onExpandSidebar={() => setSidebarCollapsed(false)} onSelectTab={handleSelectTab} onCloseTab={handleCloseTab} onReorderTabs={handleReorderTabs} onNewChat={handleNewChat} onNewChatInActive={handleNewChatInActive} onNewShellInContext={handleNewShellInContext} onOpenSession={handleOpenSession} onNewShell={handleNewShell} onGoHome={handleGoHome} onOpenSettings={() => setActiveTabId("settings")} onToggleSidebar={() => setSidebarCollapsed(c => !c)} onRunCommand={handleRunCommand} onSaveCommands={handleSaveCommands} />
+      <TabBar onPinTab={(id, pinned) => setTabs(prev => prev.map(t => t.id === id ? { ...t, pinned } : t))} onRenameTab={(id, name, shown) => setTabs(prev => prev.map(t => t.id === id ? nameTab(t, name, shown) : t))} leftovers={<LeftoverButton {...leftovers} />} tabStatus={tabStatus} tabs={tabs} entries={entries} bundles={bundles} bundleActions={bundleActions} onRenameGroup={(id, name) => setGroups(prev => prev.map(g => g.id === id ? { ...g, name } : g))} closingTabIds={closingTabIds} activeTabId={activeTabId} selectedProject={selectedProject} hoveredProjectPath={hoveredProjectPath} linkedProjectPath={activeTabProjectPath} activeTabProject={contextProject} openSessionIds={new Set(tabs.filter(t => t.sessionId).map(t => t.sessionId!))} projectIcons={projectIcons} pinnedProjects={userProjects} sidebarCollapsed={sidebarCollapsed} defaultShell={defaultShell} installedAgents={installedAgents} updateAvailable={updateInfo.updateAvailable} onExpandSidebar={() => setSidebarCollapsed(false)} onSelectTab={handleSelectTab} onCloseTab={handleCloseTab} onReorderTabs={handleReorderTabs} onNewChat={handleNewChat} onNewChatInActive={handleNewChatInActive} onNewShellInContext={handleNewShellInContext} onOpenSession={handleOpenSession} onNewShell={handleNewShell} onGoHome={handleGoHome} onOpenSettings={() => setActiveTabId("settings")} onToggleSidebar={() => setSidebarCollapsed(c => !c)} onRunCommand={handleRunCommand} onSaveCommands={handleSaveCommands} />
       <div className="app-body">
       <Sidebar projects={userProjects} projectIcons={projectIcons} selectedProject={selectedProject} activeCountByProject={activeCountByProject} sidebarLayout={sidebarLayout} onLayoutChange={persistSidebarLayout} onSelectProject={handleSelectProject} onGoHome={handleGoHome} onRemoveProject={handleRemoveProject} onEditProject={(p) => setEditingProjectPath(p)} onHoverProject={setHoveredProjectPath} onOpenSettings={() => setActiveTabId("settings")} onAddProject={() => setShowProjectPicker(true)} onCollapse={() => setSidebarCollapsed(true)} activeTabId={activeTabId} linkedProjectPath={activeTabProjectPath} showRateLimit={showRateLimitInSidebar} showRateLimitCodex={showRateLimitInSidebarCodex} updateAvailable={updateInfo.updateAvailable} />
       <div className="main-content">

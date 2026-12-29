@@ -4,7 +4,7 @@ interface Options<T> {
   items: T[];
   direction: "vertical" | "horizontal";
   itemSelector: string; // e.g. '.ds-item[data-idx]'
-  onReorder: (newItems: T[]) => void;
+  onReorder: (newItems: T[], moved: T) => void;
 }
 
 export function useDragReorder<T>({ items, direction, itemSelector, onReorder }: Options<T>) {
@@ -59,7 +59,7 @@ export function useDragReorder<T>({ items, direction, itemSelector, onReorder }:
           const newItems = [...items];
           const [moved] = newItems.splice(dragIdx, 1);
           newItems.splice(target, 0, moved);
-          onReorder(newItems);
+          onReorder(newItems, moved);
         }
       }
       stateRef.current = null;

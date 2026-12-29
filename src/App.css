@@ -286,6 +286,16 @@ input, textarea, [contenteditable="true"], .xterm, .xterm *, .selectable { user-
 
 .tab-bar-drag { flex: 1 0 0; -webkit-app-region: drag; min-width: 0; }
 
+/* A bundle of tabs: its label, and a line under its tabs. */
+.tab-bundle { align-self: center; flex: none; display: flex; align-items: center; gap: 6px; max-width: 180px; height: 24px; margin: 0 4px; padding: 0 9px; border: none; border-radius: 7px; background: var(--bundle-color); color: #fff; font: 600 11px var(--font-sans); cursor: pointer; user-select: none; }
+.tab-bundle:hover { filter: brightness(1.12); }
+.tab-bundle.active { box-shadow: 0 0 0 2px var(--bg-surface), 0 0 0 3.5px var(--bundle-color); }
+.tab-bundle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.tab-bundle-count { font-weight: 500; }
+.tab-bundle .tab-status { box-shadow: 0 0 0 1.5px #fff; }
+.tab-bundle .tab-status-working { box-shadow: none; }
+.tab-bundle-line { position: absolute; left: -1px; right: -1px; bottom: 0; height: 2px; pointer-events: none; }
+
 .tab-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent-terracotta); flex-shrink: 0; transition: background 0.15s ease; }
 .tab-dot-active { background: var(--success); }
 
