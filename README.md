@@ -94,8 +94,8 @@ More agents are on the way — the registry is built to grow.
 - **Clickable paths and links** in the terminal, with `Ctrl+click`.
 - **Search past chats** by what was said in them.
 - **Sketch pad** (`Ctrl+Shift+D`): draw, or draw on an image, and hand it to the agent. Agents can draw back.
-- **Live status** on each tab for Claude Code, Codex and opencode, with pixel animations while they work: flame, pan, potion, rocket, hammer, cup, Kamehameha and Rasengan.
-- **Windows notifications** when an agent finishes or needs you, and a **number on the taskbar icon**.
+- **Live status** on each tab for Claude Code, Codex and opencode, with pixel animations while they work: flame, pan, potion, rocket, hammer, cup, Kamehameha, Rasengan and bars.
+- **Windows notifications** when an agent finishes or needs you, with the start of its answer or question (Claude Code, Codex and opencode; questions only for Claude Code), and a **number on the taskbar icon**.
 - **The PC stays awake** while an agent works, and xshell **asks before closing**.
 
 **Git**

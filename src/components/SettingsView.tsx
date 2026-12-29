@@ -457,7 +457,7 @@ export function SettingsView({ defaultAgent, onSetDefaultAgent, gitLazyPolling, 
                 </SettingRow>
               </Section>
               <Section title="Notifications" description="When you are in another tab or app.">
-                <SettingRow title="Tell me when an agent needs me" description="Shows a Windows notification when an agent finishes or asks something. Click it to open the tab.">
+                <SettingRow title="Tell me when an agent needs me" description="Shows a Windows notification with the start of its answer or question. Click it to open the tab.">
                   <Toggle checked={notifications} onChange={onSetNotifications} />
                 </SettingRow>
                 <SettingRow title="Number on the taskbar icon" description="How many tabs need you or have finished.">

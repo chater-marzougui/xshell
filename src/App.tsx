@@ -946,13 +946,23 @@ export default function App() {
     const group = groups.find(g => g.id === activeTabId);
     return group ? collectLeafIds(group.layout) : [activeTabId];
   }, [groups, activeTabId]);
+  const pendingAlerts = useRef(new Map<string, object>());
   const alertUser = useCallback((tabId: string, status: TabStatus) => {
     const flash = () => { if (!document.hasFocus()) getCurrentWindow().requestUserAttention(UserAttentionType.Informational).catch(() => {}); };
     const tab = tabsRef.current.find(t => t.id === tabId);
     if (!notifications || !tab) { flash(); return; }
-    invoke("notify", { tabId, ...alertText(tab, status) }).catch(flash);
+    // Reading the message takes a moment, in which the user may look at the tab or a newer alert may come.
+    const alert = {};
+    pendingAlerts.current.set(tabId, alert);
+    const message = tab.shellMode === "raw" ? Promise.resolve(null)
+      : invoke<string | null>("last_words", { agent: tab.agent || "claude", sessionId: tab.sessionId ?? "", projectPath: tab.projectPath ?? "", waiting: status === "waiting" }).catch(() => null);
+    message.then(text => {
+      if (pendingAlerts.current.get(tabId) !== alert) return;
+      pendingAlerts.current.delete(tabId);
+      invoke("notify", { tabId, ...alertText(tab, status, text) }).catch(flash);
+    });
   }, [notifications]);
-  const clearAlert = useCallback((tabId: string) => { invoke("clear_notification", { tabId }).catch(() => {}); }, []);
+  const clearAlert = useCallback((tabId: string) => { pendingAlerts.current.delete(tabId); invoke("clear_notification", { tabId }).catch(() => {}); }, []);
   const { tabStatus, markAttention, reportStatus } = useTabStatus({ tabs, setTabs, visibleTabIds, onAlert: alertUser, onSeen: clearAlert });
   const { busy, reportOutput } = useBusyTabs(tabs, tabStatus);
   useKeepAwake(busy.length > 0, keepAwake);

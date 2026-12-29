@@ -70,3 +70,13 @@ test("the notification says which tab and what happened", () => {
 test("a notification uses the name given to the tab", () => {
   expect(alertText({ id: "a", type: "terminal", title: "Long automatic title", customTitle: "Login" }, "done").title).toBe("Login");
 });
+
+test("an alert shows what the agent said, short and without markdown", () => {
+  const t = tab({ title: "Login bug", agent: "codex" });
+  expect(alertText(t, "done", "## Done\n\n**All 14 tests** pass, see [`auth.ts`](src/auth.ts).\n```\nnpm test\n```\n- next: deploy")).toEqual({ title: "Login bug", body: "Done All 14 tests pass, see auth.ts. npm test next: deploy", source: "p" });
+  const long = alertText(t, "done", "é😀 ".repeat(200)).body;
+  expect([...long].length).toBeLessThanOrEqual(161);
+  expect(long.endsWith("…")).toBe(true);
+  expect(alertText(t, "done", "keeps snake_case and 2 * 3 * 4").body).toBe("keeps snake_case and 2 * 3 * 4");
+  for (const nothing of [null, "", " \n "]) expect(alertText(t, "done", nothing).body).toBe("Codex finished in p");
+});

@@ -36,20 +36,21 @@ fn register(app: &AppHandle) -> Result<String, String> {
 static SHOWN: std::sync::Mutex<Option<std::collections::HashMap<String, windows::UI::Notifications::ToastNotification>>> = std::sync::Mutex::new(None);
 
 #[cfg(windows)]
-fn toast_xml(title: &str, body: &str) -> String {
+fn toast_xml(title: &str, body: &str, source: Option<&str>) -> String {
     let escape = |s: &str| s.chars().filter(|c| !c.is_control()).collect::<String>()
         .replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
-    format!("<toast><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual></toast>", escape(title), escape(body))
+    let source = source.map(|s| format!("<text placement=\"attribution\">{}</text>", escape(s))).unwrap_or_default();
+    format!("<toast><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text>{source}</binding></visual></toast>", escape(title), escape(body))
 }
 
 #[cfg(windows)]
-fn show(app: AppHandle, tab_id: String, title: &str, body: &str) -> Result<(), String> {
+fn show(app: AppHandle, tab_id: String, title: &str, body: &str, source: Option<&str>) -> Result<(), String> {
     use windows::{core::HSTRING, Data::Xml::Dom::XmlDocument, Foundation::TypedEventHandler};
     use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
     let id = register(&app)?;
     let run = || -> windows::core::Result<()> {
         let xml = XmlDocument::new()?;
-        xml.LoadXml(&HSTRING::from(toast_xml(title, body)))?;
+        xml.LoadXml(&HSTRING::from(toast_xml(title, body, source)))?;
         let toast = ToastNotification::CreateToastNotification(&xml)?;
         // One per tab: a newer one replaces it.
         toast.SetTag(&HSTRING::from(tag(&tab_id)))?;
@@ -72,8 +73,8 @@ fn tag(tab_id: &str) -> String { format!("{:x}", md5::compute(tab_id)) }
 
 #[cfg(windows)]
 #[tauri::command]
-pub async fn notify(app: AppHandle, tab_id: String, title: String, body: String) -> Result<(), String> {
-    show(app, tab_id, &title, &body)
+pub async fn notify(app: AppHandle, tab_id: String, title: String, body: String, source: Option<String>) -> Result<(), String> {
+    show(app, tab_id, &title, &body, source.as_deref())
 }
 
 // The user has seen the tab, so its notification is old news.
@@ -91,7 +92,7 @@ pub async fn clear_notification(app: AppHandle, tab_id: String) {
 // Elsewhere the caller falls back to asking for attention in the taskbar or dock.
 #[cfg(not(windows))]
 #[tauri::command]
-pub async fn notify(_app: AppHandle, _tab_id: String, _title: String, _body: String) -> Result<(), String> {
+pub async fn notify(_app: AppHandle, _tab_id: String, _title: String, _body: String, _source: Option<String>) -> Result<(), String> {
     let _ = (show_window, CLICKED_EVENT);
     Err("Notifications are not available on this system".into())
 }
@@ -100,6 +101,7 @@ pub async fn notify(_app: AppHandle, _tab_id: String, _title: String, _body: Str
 mod tests {
     #[test]
     fn titles_cannot_break_the_notification() {
-        assert_eq!(super::toast_xml("a <b> & \u{1b}c", "x"), "<toast><visual><binding template=\"ToastGeneric\"><text>a &lt;b&gt; &amp; c</text><text>x</text></binding></visual></toast>");
+        assert_eq!(super::toast_xml("a <b> & \u{1b}c", "x", None), "<toast><visual><binding template=\"ToastGeneric\"><text>a &lt;b&gt; &amp; c</text><text>x</text></binding></visual></toast>");
+        assert!(super::toast_xml("a", "x", Some("R&D")).contains("<text>x</text><text placement=\"attribution\">R&amp;D</text>"));
     }
 }

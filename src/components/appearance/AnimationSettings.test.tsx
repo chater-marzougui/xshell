@@ -54,8 +54,8 @@ afterEach(async () => { await act(async () => { while (roots.length) roots.pop()
 test("shows every built-in one playing, to turn off and on", async () => {
   const { host, at, click } = await open();
   expect(host.querySelector(".settings-section-title")!.textContent).toBe("Working animations");
-  expect(tiles(host)).toHaveLength(8);
-  expect(host.querySelectorAll(".anim-tile img")).toHaveLength(8);
+  expect(tiles(host)).toHaveLength(9);
+  expect(host.querySelectorAll(".anim-tile img")).toHaveLength(9);
   const flame = at<HTMLInputElement>("Flame");
   expect(flame.checked).toBe(true);
   await click(flame);
@@ -80,7 +80,7 @@ test("a GIF is added under its file name, and nothing when the choice is cancell
   expect(invoke).not.toHaveBeenCalledWith("import_animation", expect.anything());
   await add("C:\\art\\Nyan.gif");
   expect(own()).toEqual([{ id: expect.stringMatching(/^own/), name: "Nyan", file: expect.stringMatching(/\.gif$/), frames: 1 }]);
-  expect(tiles(host)).toHaveLength(9);
+  expect(tiles(host)).toHaveLength(10);
 });
 test("a .json drawing keeps its number of frames", async () => {
   const { add } = await open();
@@ -157,6 +157,6 @@ test("one whose file is gone says so and can be deleted", async () => {
   setAppearance({ customAnimations: [{ id: "lost", name: "Lost", file: "lost.gif", frames: 1 }] });
   const { at, host } = await open();
   await act(async () => {});
-  expect(tiles(host)[8].textContent).toContain("Can't read");
+  expect(tiles(host)[9].textContent).toContain("Can't read");
   expect(at("Delete Lost")).not.toBeNull();
 });
