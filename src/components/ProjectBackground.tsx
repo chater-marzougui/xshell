@@ -8,7 +8,7 @@ import type { ProjectSettings } from "../types";
 import "../styles/projects.css";
 
 export const STRENGTH = { min: 5, max: 60, default: 20 };
-export const PICTURE_TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif" };
+export const PICTURE_TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif", svg: "image/svg+xml" };
 const RELEASE_MS = 10_000;
 const CANT_READ = "This picture can't be read.";
 

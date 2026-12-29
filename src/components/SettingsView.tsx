@@ -4,6 +4,7 @@ import { ThemeSettings } from "./appearance/ThemeSettings";
 import { FontSettings } from "./appearance/FontSettings";
 import { AnimationSettings } from "./appearance/AnimationSettings";
 import { ProjectSettings } from "./appearance/ProjectSettings";
+import { AgentLookSettings } from "./appearance/AgentLookSettings";
 import { ShortcutSettings } from "./ShortcutSettings";
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -255,6 +256,8 @@ export function SettingsView({ defaultAgent, onSetDefaultAgent, gitLazyPolling, 
               <FontSettings />
               <AnimationSettings />
               <ProjectSettings />
+
+              <AgentLookSettings />
 
               <Section title="Side panels" description="What's visible on either side of the project / session view.">
                 <SettingRow title="Context tree" description="Show the context panel on the right side of a project's detail view — skills, plugins, MCPs, instructions, and memories from the agents used in that project.">

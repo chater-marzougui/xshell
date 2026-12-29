@@ -44,7 +44,7 @@ test("a chosen picture is previewed and saved at strength 20", async () => {
   expect(slider()).toBeNull();
   expect(button("Remove")).toBeUndefined();
   await press("Choose picture...");
-  expect(pick.mock.calls[0][0].filters[0].extensions).toEqual(["png", "jpg", "jpeg", "webp", "gif"]);
+  expect(pick.mock.calls[0][0].filters[0].extensions).toEqual(["png", "jpg", "jpeg", "webp", "gif", "svg"]);
   expect(host.querySelector(".project-background-preview img")!.getAttribute("src")).toBe("blob:1");
   expect(slider()!.value).toBe("20");
   expect(slider()!.min).toBe("5");

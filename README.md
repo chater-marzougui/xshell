@@ -121,6 +121,7 @@ More agents are on the way — the registry is built to grow.
 - **A background picture per project**, behind its terminals.
 - **Project color on tabs**, so tabs of one project are easy to spot.
 - **Working animations**: choose which ones play and how fast, or [add your own](#your-own-animation).
+- **Let agents do it**: turn it on in Settings → Appearance, then ask in any chat: "give my projects fitting icons and colors" or "make me a sea theme". It can change all your projects, themes, colors, fonts and animations, and nothing else. You can undo it.
 
 **Fixes and speed**
 - Much less memory with many tabs open, and long chats load only what is new.

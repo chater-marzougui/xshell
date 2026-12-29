@@ -19,11 +19,12 @@ export interface Appearance {
   customAnimations: CustomAnimation[];
   projectLine: boolean; // project color on tabs
   projectStrength: number; // of project colors, in percent
+  agentsCanChange: boolean; // all of this and the projects; agents can't switch it
 }
 
 export const DEFAULTS: Appearance = {
   themeId: "dark", followSystem: false, lightThemeId: "light", darkThemeId: "dark", accent: null, customThemes: [],
-  font: null, animationsOff: [], animationSpeed: 1, customAnimations: [], projectLine: true, projectStrength: 40,
+  font: null, animationsOff: [], animationSpeed: 1, customAnimations: [], projectLine: true, projectStrength: 40, agentsCanChange: false,
 };
 
 let current = DEFAULTS;

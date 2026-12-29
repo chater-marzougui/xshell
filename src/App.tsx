@@ -18,6 +18,7 @@ import { putSettings, runProjectCommand } from "./lib/runCommands";
 import { setShortcuts, type CustomShortcuts } from "./lib/shortcuts";
 import { visibleNews } from "./lib/gitNews";
 import { useRemoteNews } from "./hooks/useRemoteNews";
+import { useAgentLook } from "./hooks/useAgentLook";
 import { RemoteNotice } from "./components/RemoteNotice";
 import { listen } from "@tauri-apps/api/event";
 import { useState, useEffect, useCallback, useLayoutEffect, useMemo, useRef } from "react";
@@ -704,6 +705,12 @@ export default function App() {
     await persistIcons(putSettings(projectIcons, key, entry));
   }, [projectIcons, persistIcons]);
 
+  const agentLook = useAgentLook({
+    ready: tabsRestored, projects: userProjects, icons: projectIcons, setIcons: persistIcons,
+    terminal: { background: terminalBgColor, fontSize: defaultTerminalFontSize, fontWeight: terminalFontWeight },
+    setTerminal: t => { persistTerminalBgColor(t.background); persistDefaultTerminalFontSize(t.fontSize); persistTerminalFontWeight(t.fontWeight); },
+  });
+
   const handleSaveFolders = useCallback(async (path: string, folders: SessionFolder[]) => {
     const key = path.toLowerCase();
     const existing = projectIcons[key] || {};
@@ -1374,6 +1381,7 @@ export default function App() {
       })()}
       <div className="notices">
         <LeftoverQuestion {...leftovers} />
+        {agentLook.notice}
         {visibleNews(remote.news, remote.declined, tabs.filter(t => tabStatus[t.id] === "working" && t.projectPath).map(t => t.projectPath!))
           .map(n => <RemoteNotice key={n.repo + n.commit} news={n} onLater={() => remote.decline(n)} />)}
       </div>
