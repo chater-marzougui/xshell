@@ -50,6 +50,8 @@ import { useBusyTabs } from "./hooks/useBusyTabs";
 import { useBundles } from "./hooks/useBundles";
 import { bundleOf, gathered, putIn } from "./lib/bundles";
 import { TeamDialog, type Picked } from "./components/team/TeamDialog";
+import { useTeamWork } from "./hooks/useTeamWork";
+import { leaderOf } from "./lib/teamWork";
 import { TeamPanel } from "./components/team/TeamPanel";
 import { useKeepAwake } from "./hooks/useKeepAwake";
 import { alertText, type TabStatus } from "./lib/tabStatus";
@@ -1045,33 +1047,39 @@ export default function App() {
     lastActiveAt: Date.now(), createdAt: Date.now(), ...(agent === "claude" && { sessionId: crypto.randomUUID() }), ...over,
   });
   // Puts the chosen chats in a team, opening those that are not open, and shows the first.
-  const joinTeam = (picked: Picked[], name: string, id?: string) => {
-    const members = picked.map(({ project, choice, session }) => {
+  const joinTeam = (picked: Picked[], name: string, id?: string, leader?: Picked) => {
+    const members = [...(leader ? [leader] : []), ...picked].map(({ project, choice, session }) => {
       const at = choice.indexOf(":"), kind = choice.slice(0, at), value = choice.slice(at + 1);
       const open = tabsRef.current.find(t => kind === "open" ? t.id === value : kind === "past" && t.sessionId === value);
       if (open) return { id: open.id, entry: open.groupId ?? open.id };
       return { made: session ? agentTab(project, (session.agent ?? "claude") as AgentId, { sessionId: session.id, title: session.title }) : agentTab(project, kind === "new" ? value as AgentId : "claude") };
     });
-    const join = (prev: Tab[], bundleId: string) => members.reduce((all, m) => m.made ? [...all, { ...m.made, bundleId }]
+    const gather = (prev: Tab[], bundleId: string) => members.reduce((all, m) => m.made ? [...all, { ...m.made, bundleId }]
       : putIn(all.map(t => t.id === m.id ? { ...t, pinned: false } : t), m.entry!, bundleId), prev);
+    const lead = leader && (members[0].made?.id ?? members[0].id);
+    const join = (prev: Tab[], bundleId: string) => { const all = gather(prev, bundleId); return lead ? all.map(t => t.id === lead ? { ...t, leads: true } : t) : all; };
     if (id) setTabs(prev => join(prev, id)); else bundleActions.createTeam(name, join);
     const first = members[0];
     if (first) setActiveTabId(first.made?.id ?? first.entry!);
   };
-  // A fresh tab in the place of the old one. Its chat stays in the history.
-  const renewChat = (id: string) => {
+  // A fresh tab in the place of the old one, with its chat or a new one. The old chat stays in the history.
+  const replaceTab = (id: string, keepChat: boolean): string | null => {
     const old = tabsRef.current.find(t => t.id === id);
-    if (!old) return;
-    beforeDiscarding(unsaved(id).map(u => u.path), () => {
-      const { customTitle, bundleId, groupId } = old;
-      const next = agentTab({ name: old.projectName ?? "", path: old.projectPath ?? "" }, old.agent ?? "claude", { customTitle, bundleId, groupId });
-      dropTab(id);
-      setTabs(prev => prev.map(t => t.id === id ? next : t));
-      setGroups(prev => prev.map(g => g.id === groupId ? { ...g, layout: swapLeaf(g.layout, id, next.id) } : g));
-      if (groupId) setActiveLeafByGroup(prev => prev[groupId] === id ? { ...prev, [groupId]: next.id } : prev);
-      if (activeTabIdRef.current === id) setActiveTabId(next.id);
-    });
+    if (!old) return null;
+    const { customTitle, bundleId, groupId, leads, sessionId, title } = old;
+    const next = agentTab({ name: old.projectName ?? "", path: old.projectPath ?? "" }, old.agent ?? "claude", { customTitle, bundleId, groupId, leads, ...(keepChat && sessionId && { sessionId, title }) });
+    dropTab(id);
+    setTabs(prev => prev.map(t => t.id === id ? next : t));
+    setGroups(prev => prev.map(g => g.id === groupId ? { ...g, layout: swapLeaf(g.layout, id, next.id) } : g));
+    if (groupId) setActiveLeafByGroup(prev => prev[groupId] === id ? { ...prev, [groupId]: next.id } : prev);
+    if (activeTabIdRef.current === id) setActiveTabId(next.id);
+    return next.id;
   };
+  const teamWork = useTeamWork({ ready: tabsRestored, tabs, bundles, tabStatus, reporting, projects: projectIcons, unsaved: id => unsaved(id).length > 0, replace: replaceTab });
+  const renewChat = (id: string) => beforeDiscarding(unsaved(id).map(u => u.path), () => {
+    const next = replaceTab(id, false);
+    if (next) teamWork.moved(id, next);
+  });
 
   // Dissolve a group when it has 0 or 1 leaves left; 1-leaf groups are pointless.
   useEffect(() => {
@@ -1424,15 +1432,15 @@ export default function App() {
         })}
       </div>
       {team && !team.team?.hidden && !showSettings && !showHome && (
-        <TeamPanel key={team.id} team={team} members={tabs.filter(t => t.bundleId === team.id && !t.pinned)} tabStatus={tabStatus} reporting={reporting} projectIcons={projectIcons} activeTabId={teamAt!.id}
+        <TeamPanel key={team.id} team={team} members={tabs.filter(t => t.bundleId === team.id && !t.pinned)} tabStatus={tabStatus} reporting={reporting} projectIcons={projectIcons} activeTabId={teamAt!.id} leader={leaderOf(tabs, team.id)} teamWork={teamWork}
           onOpen={handleSelectTab} onRenew={renewChat} onAdd={() => setTeamDialog({ id: team.id })} onHide={() => bundleActions.setTeam(team.id, { ...team.team, hidden: true })} />
       )}
       </div>
       {teamDialog && (() => {
         const to = bundles.find(b => b.id === teamDialog.id);
         return <TeamDialog projects={userProjects} projectIcons={projectIcons} tabs={tabs} agents={AGENT_IDS.filter(a => installedAgents[a])} defaultAgent={defaultAgent}
-          team={to && { name: to.name, paths: tabs.filter(t => t.bundleId === to.id && t.shellMode !== "raw").flatMap(t => t.projectPath || []) }} onCancel={() => setTeamDialog(null)}
-          onDone={(name, picked) => { setTeamDialog(null); joinTeam(picked, name, to?.id); }} />;
+          team={to && { name: to.name, paths: tabs.filter(t => t.bundleId === to.id && t.shellMode !== "raw" && t !== leaderOf(tabs, to.id)).flatMap(t => t.projectPath || []), led: !!leaderOf(tabs, to.id) }} onCancel={() => setTeamDialog(null)}
+          onDone={(name, picked, leader) => { setTeamDialog(null); joinTeam(picked, name, to?.id, leader); }} />;
       })()}
       {showProjectPicker && <ProjectPicker allProjects={allProjects} savedPaths={savedPaths} onToggle={handleToggleProject} onBrowse={() => { handleBrowseFolder(); setShowProjectPicker(false); }} onClose={() => setShowProjectPicker(false)} onRefresh={async () => { try { setAllProjects(await invoke<ProjectInfo[]>("list_claude_projects")); } catch (_) {} }} />}
       {agentPickerProject && <AgentPickerDialog project={agentPickerProject} agents={AGENT_IDS.filter(a => installedAgents[a])} onPick={(agent) => { const p = agentPickerProject; setAgentPickerProject(null); handleNewChat(p, agent); }} onClose={() => setAgentPickerProject(null)} onOpenSettings={() => { setAgentPickerProject(null); setActiveTabId("settings"); }} />}

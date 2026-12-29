@@ -40,7 +40,7 @@ export function bundleAfterMove<T extends Entry>(next: T[], moved: T, of: Of<T>)
 
 // `entryId`: of a tab, or of a split view with all its tabs.
 export const putIn = (tabs: Tab[], entryId: string, bundleId: string | undefined): Tab[] =>
-  tabs.map(t => t.id === entryId || t.groupId === entryId ? { ...t, bundleId } : t);
+  tabs.map(t => t.id === entryId || t.groupId === entryId ? { ...t, bundleId, ...(t.leads && t.bundleId !== bundleId && { leads: undefined }) } : t);
 
 export function used(bundles: Bundle[], tabs: Tab[]): Bundle[] {
   const left = bundles.filter(b => tabs.some(t => t.bundleId === b.id));

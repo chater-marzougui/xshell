@@ -14,8 +14,14 @@ export function receive(tabId: string, receiver: Receiver): () => void {
   return () => { if (receivers.get(tabId) === receiver) receivers.delete(tabId); };
 }
 
+export const isOpen = (tabId: string) => receivers.has(tabId);
 export const hasUnsent = (tabId: string) => !!receivers.get(tabId)?.unsent();
 export const interrupt = (tabId: string) => receivers.get(tabId)?.write("\x1b");
+
+// The user gave an agent a prompt themselves.
+const listeners = new Set<(tabId: string) => void>();
+export function onTalk(listener: (tabId: string) => void): () => void { listeners.add(listener); return () => { listeners.delete(listener); }; }
+export const userTalked = (tabId: string) => listeners.forEach(l => l(tabId));
 
 const clean = (text: string) => text.replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "").trim();
 

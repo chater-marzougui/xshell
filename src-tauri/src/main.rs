@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
+    if let Some(code) = xshell_lib::team_command() { std::process::exit(code); }
     xshell_lib::run()
 }

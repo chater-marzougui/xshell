@@ -37,7 +37,7 @@ test("projects and their chats are chosen; an open chat is proposed first", asyn
   expect(onDone).toHaveBeenCalledWith("My team", [
     { project: expect.objectContaining({ name: "mind" }), choice: "past:old", session: expect.objectContaining({ id: "old" }) },
     { project: expect.objectContaining({ name: "car" }), choice: "open:t1", session: undefined },
-  ]);
+  ], undefined);
 });
 test("adding to a team leaves out the projects it has and keeps its name", async () => {
   await show({ team: { name: "acme", paths: ["c:\\P\\Mind"] } });
@@ -46,10 +46,32 @@ test("adding to a team leaves out the projects it has and keeps its name", async
   expect(host.querySelector("input[type=text]")).toBeNull();
   await click(box("car").querySelector("input")!);
   await click(create());
-  expect(onDone).toHaveBeenCalledWith("acme", [expect.objectContaining({ choice: "open:t1" })]);
+  expect(onDone).toHaveBeenCalledWith("acme", [expect.objectContaining({ choice: "open:t1" })], undefined);
 });
 test("Escape closes it", async () => {
   await show();
   act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
   expect(onCancel).toHaveBeenCalled();
+});
+const choose = (label: string, value: string) => act(async () => { const s = host.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)!; s.value = value; s.dispatchEvent(new Event("change", { bubbles: true })); });
+test("an orchestrator is chosen with its project and chat, which is then no member", async () => {
+  await show();
+  await choose("Orchestrator's project", "C:\\p\\car");
+  const chat = host.querySelector<HTMLSelectElement>("select[aria-label=\"Orchestrator's chat\"]")!;
+  expect([...chat.options].map(o => o.textContent)).toEqual(["New chat with Claude Code", "Damage model"]);
+  expect(create().disabled).toBe(true); // nobody to lead yet
+  await click(box("car").querySelector("input")!); await click(box("mind").querySelector("input")!);
+  await choose("Orchestrator's chat", "open:t1");
+  await click(create());
+  expect(onDone).toHaveBeenCalledWith("My team", [expect.objectContaining({ choice: "new:claude" })], expect.objectContaining({ choice: "open:t1", project: expect.objectContaining({ name: "car" }) }));
+});
+test("a team gets an orchestrator later, but only one, and only Claude Code can be it", async () => {
+  await show({ team: { name: "acme", paths: [], led: false } });
+  await choose("Orchestrator's project", "C:\\p\\mind");
+  await click(create());
+  expect(onDone).toHaveBeenCalledWith("acme", [], expect.objectContaining({ choice: "new:claude" }));
+  await show({ team: { name: "acme", paths: [], led: true } });
+  expect(host.querySelector(".team-lead")).toBeNull();
+  await show({ team: undefined, agents: ["codex"] });
+  expect(host.querySelector(".team-lead")).toBeNull();
 });

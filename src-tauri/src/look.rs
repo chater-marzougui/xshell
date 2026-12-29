@@ -14,14 +14,14 @@ const SKILL: &str = "xshell-look";
 // The temporary folder is open to agents in a sandbox.
 fn folder(app: &tauri::AppHandle) -> PathBuf { std::env::temp_dir().join("xshell-look").join(&app.config().identifier) }
 
-fn write(dir: &Path, name: &str, content: &str) -> Result<(), String> {
+pub(crate) fn write(dir: &Path, name: &str, content: &str) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let part = dir.join(format!("{name}.part"));
     std::fs::write(&part, content).and_then(|_| std::fs::rename(&part, dir.join(name))).map_err(|e| e.to_string())
 }
 
 // PowerShell's `>` writes UTF-16.
-fn text_of(bytes: &[u8]) -> String {
+pub(crate) fn text_of(bytes: &[u8]) -> String {
     match bytes {
         [0xff, 0xfe, rest @ ..] => String::from_utf16_lossy(&rest.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect::<Vec<_>>()),
         [0xef, 0xbb, 0xbf, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),

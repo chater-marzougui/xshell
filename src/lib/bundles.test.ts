@@ -42,3 +42,8 @@ test("a new bundle gets a color that is not in use", () => {
   expect(nextColor(bundles)).toBe(COLORS[2]);
   expect(COLORS).toContain(nextColor(COLORS.map((color, i) => ({ id: `${i}`, name: "", color }))));
 });
+test("the lead of a team is not the lead of the next one it is dragged to", () => {
+  const tabs = [{ id: "a", type: "terminal", title: "a", bundleId: "x", leads: true }] as any;
+  expect(putIn(tabs, "a", "x")[0].leads).toBe(true);
+  expect(putIn(tabs, "a", "y")[0].leads).toBeUndefined();
+});

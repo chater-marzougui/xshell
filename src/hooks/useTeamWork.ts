@@ -1,0 +1,225 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { load } from "@tauri-apps/plugin-store";
+import type { Bundle } from "../lib/bundles";
+import { hasUnsent, isOpen, onTalk, sendPrompt } from "../lib/prompting";
+import type { TabStatus } from "../lib/tabStatus";
+import { memberState, type MemberState } from "../lib/team";
+import { answerRequest, dropped, EMPTY, finished, hold, introText, leaderOf, leftTeam, membersOf, moved, promptText, reportText, talked, type Member, type Outgoing, type Work } from "../lib/teamWork";
+import type { ProjectSettings, Tab } from "../types";
+
+const TICK_MS = 500;
+const SEEN_MS = 5_000; // by then an agent that got a prompt has been seen at work (every 1.5 s), or was done sooner
+const OFF_MS = 5_000; // a tab without a program for so long is not just starting
+const KEY = "team_work";
+const store = () => load("settings.json", { defaults: {}, autoSave: true });
+
+interface Options {
+  ready: boolean; // the tabs of the last time are back
+  tabs: Tab[];
+  bundles: Bundle[];
+  tabStatus: Record<string, TabStatus>;
+  reporting: Set<string>;
+  projects: Record<string, ProjectSettings>;
+  unsaved: (tabId: string) => boolean;
+  // A new tab in the place of this one, with the same chat or a new one. Returns its id.
+  replace: (tabId: string, keepChat: boolean) => string | null;
+}
+
+export interface Held { why: string; now: boolean } // `now`: the user can overrule it
+export interface TeamWork {
+  work: Record<string, Work>; // by team
+  holds: Record<string, Held>; // why a prompt waits, by its id, and the answers for a leader, by team
+  heard: number; // goes up when an agent's answer was read
+  set: (team: string, change: Pick<Work, "ask" | "paused">) => void;
+  release: (team: string, id: string) => void; // sends a held prompt
+  drop: (team: string, id: string) => void;
+  report: (team: string) => void; // gives the leader its answers now
+  moved: (from: string, to: string) => void;
+}
+
+// Carries prompts from the agent that leads a team to the others, and their answers back.
+export function useTeamWork(options: Options): TeamWork {
+  const { ready, tabs, bundles, tabStatus, reporting } = options;
+  const [work, setWork] = useState<Record<string, Work>>({});
+  const [holds, setHolds] = useState<Record<string, Held>>({});
+  const [heard, setHeard] = useState(0);
+  const [loaded, setLoaded] = useState(false);
+  const workRef = useRef(work);
+  const latest = useRef(options);
+  latest.current = options;
+  const turn = useRef(new Set<string>()); // agents in a turn
+  const sentAt = useRef(new Map<string, number>()); // prompted, not seen at work yet
+  const reading = useRef(new Set<string>()); // their answer is being read
+  const offSince = useRef(new Map<string, number>());
+  const started = useRef(new Set<string>());
+  const coming = useRef(new Set<string>()); // tabs made here that the page does not list yet
+  const known = useRef(new Set<string>());
+  const now = useRef(new Set<string>()); // teams whose leader gets its answers whatever it does
+
+  const change = useCallback((team: string, update: (work: Work) => Work) => {
+    const was = workRef.current[team] ?? EMPTY, next = update(was);
+    if (next === was) return;
+    workRef.current = { ...workRef.current, [team]: next };
+    setWork(workRef.current);
+    store().then(s => s.set(KEY, workRef.current)).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    store().then(s => s.get<Record<string, Work>>(KEY)).then(saved => {
+      if (saved && typeof saved === "object") { workRef.current = { ...saved, ...workRef.current }; setWork(workRef.current); }
+    }).catch(() => {}).finally(() => setLoaded(true));
+  }, []);
+
+  const teams = () => latest.current.bundles.flatMap(({ id, name, team }) => {
+    const leader = team && leaderOf(latest.current.tabs, id);
+    return leader ? [{ id, name, leader, members: membersOf(latest.current.tabs, id, latest.current.projects) }] : [];
+  });
+  const lastWords = (tab: Tab, waiting: boolean) =>
+    invoke<string | null>("last_words", { agent: tab.agent || "claude", sessionId: tab.sessionId ?? "", projectPath: tab.projectPath ?? "", waiting }).catch(() => null);
+  const stateOf = (tab: Tab): MemberState => {
+    const state = memberState(tab, latest.current.tabStatus[tab.id], latest.current.reporting.has(tab.id));
+    return (state === "ready" || state === "done") && (sentAt.current.has(tab.id) || reading.current.has(tab.id)) ? "working" : state;
+  };
+  const memberOf = ({ tab, handle }: { tab: Tab; handle: string }): Member => ({ tab, handle, state: stateOf(tab), unsent: hasUnsent(tab.id), unsaved: latest.current.unsaved(tab.id) });
+
+  const finish = useCallback((team: string, tab: Tab, handle: string, ended: boolean) => {
+    reading.current.add(tab.id);
+    lastWords(tab, false).then(said => change(team, w => finished(w, tab.id, handle, said, ended))).finally(() => { reading.current.delete(tab.id); setHeard(n => n + 1); });
+  }, [change]);
+
+  // An agent at work, and at its end.
+  useEffect(() => {
+    if (!ready || !loaded) return;
+    for (const { id, leader, members } of teams()) {
+      if (tabStatus[leader.id] === "working") sentAt.current.delete(leader.id);
+      for (const { tab, handle } of members) {
+        const status = tabStatus[tab.id];
+        if (status === "working" || status === "waiting") {
+          sentAt.current.delete(tab.id);
+          turn.current.add(tab.id);
+        } else if (turn.current.delete(tab.id)) {
+          finish(id, tab, handle, !reporting.has(tab.id));
+        }
+      }
+    }
+  }, [tabStatus, reporting, tabs, bundles, ready, loaded, change, finish]);
+
+  useEffect(() => onTalk(tabId => { for (const t of teams()) if (t.members.some(m => m.tab.id === tabId)) change(t.id, w => talked(w, tabId)); }), [change]);
+
+  // `open` and prompts for agents that are not running.
+  const start = useCallback((tabId: string) => {
+    const next = latest.current.replace(tabId, true);
+    if (!next) return;
+    started.current.add(next);
+    coming.current.add(next);
+    for (const id of Object.keys(workRef.current)) change(id, w => moved(w, tabId, next));
+  }, [change]);
+
+  const deliver = async (team: { id: string; name: string }, item: Outgoing, tab: Tab) => {
+    const without = (w: Work) => ({ ...w, out: w.out.filter(o => o.id !== item.id) });
+    if (item.fresh) {
+      const next = latest.current.replace(tab.id, false);
+      if (!next) return;
+      started.current.add(next);
+      coming.current.add(next);
+      change(team.id, w => moved(item.text ? { ...w, out: w.out.map(o => o.id === item.id ? { ...o, fresh: undefined, ok: true } : o) } : without(w), tab.id, next));
+      return;
+    }
+    const result = await sendPrompt(tab.id, promptText(team.name, item.text), item.now);
+    if (result === "sent") { sentAt.current.set(tab.id, Date.now()); change(team.id, w => ({ ...without(w), asked: [...w.asked.filter(id => id !== tab.id), tab.id] })); }
+    else if (result === "empty") change(team.id, without);
+  };
+
+  const tick = async () => {
+    const all = teams();
+    for (const { id } of latest.current.bundles) known.current.add(id);
+    const gone = Object.keys(workRef.current).filter(id => known.current.has(id) && !latest.current.bundles.some(b => b.id === id));
+    if (gone.length) { workRef.current = Object.fromEntries(Object.entries(workRef.current).filter(([id]) => !gone.includes(id))); setWork(workRef.current); store().then(s => s.set(KEY, workRef.current)).catch(() => {}); }
+    for (const { id } of latest.current.tabs) coming.current.delete(id);
+    for (const t of all) change(t.id, w => leftTeam(w, [...t.members.map(m => m.tab.id), ...coming.current]));
+
+    if (all.length) for (const { tab, id, ...request } of await invoke<{ tab: string; id: string; command: string; agent: string; text: string }[]>("take_team_requests") ?? []) {
+      const team = all.find(t => t.leader.id === tab);
+      const answer = (ok: boolean, text: string) => invoke("answer_team_request", { tab, id, ok, text }).catch(() => {});
+      if (!team) { await answer(false, "This tab leads no team. The user chooses its orchestrator with Add in the team panel."); continue; }
+      const was = workRef.current[team.id] ?? EMPTY;
+      const { ok, text, work: next } = await answerRequest(request, was, { name: team.name, members: team.members.map(memberOf) }, {
+        lastWords,
+        open: async tabId => {
+          if (await invoke<boolean>("terminal_is_busy", { id: tabId }).catch(() => false)) return "It is starting, or asks the user something in its tab.";
+          start(tabId);
+          return "Started. It goes on with its chat.";
+        },
+      });
+      // Only prompts are added; other things may have changed since.
+      change(team.id, w => next === was ? w : { ...w, out: [...w.out, ...next.out.filter(o => !was.out.includes(o))] });
+      await answer(ok, text);
+    }
+
+    const why: Record<string, Held> = {};
+    for (const team of teams()) {
+      const { leader, members } = team;
+      for (const tab of [leader, ...members.map(m => m.tab)]) {
+        if (Date.now() - (sentAt.current.get(tab.id) ?? Infinity) < SEEN_MS || !sentAt.current.has(tab.id)) continue;
+        sentAt.current.delete(tab.id);
+        const m = members.find(m => m.tab === tab);
+        if (m && latest.current.reporting.has(tab.id)) finish(team.id, tab, m.handle, false);
+      }
+      // After a restart nothing happens before the user goes on with the leader.
+      const led = stateOf(leader) !== "starting";
+      for (const m of members) {
+        const items = (workRef.current[team.id] ?? EMPTY).out.filter(o => o.to === m.tab.id);
+        if (!items.length) continue;
+        const member = memberOf(m), held = hold(items[0], workRef.current[team.id], member);
+        for (const later of items.slice(1)) why[later.id] = { why: "Waits for the one before", now: false };
+        if (held) why[items[0].id] = { why: held.user, now: held.now };
+        else if (!led) why[items[0].id] = { why: "Waits until the orchestrator runs", now: false };
+        else await deliver(team, items[0], m.tab);
+        if (led && held?.why === "starting" && !isOpen(m.tab.id) && !started.current.has(m.tab.id)) {
+          const since = offSince.current.get(m.tab.id) ?? Date.now();
+          offSince.current.set(m.tab.id, since);
+          if (Date.now() - since >= OFF_MS) start(m.tab.id);
+        } else offSince.current.delete(m.tab.id);
+      }
+
+      const { introduced, reports, paused } = workRef.current[team.id] ?? EMPTY;
+      const intro = introduced !== leader.sessionId, answers = reports.some(r => r.kind === "answer");
+      if (!intro && !answers) continue;
+      const state = stateOf(leader), forced = now.current.has(team.id);
+      const held = state === "starting" ? "it is not running" : state === "waiting" ? "it asks you something" : forced ? null
+        : paused ? "the team is paused" : state === "working" ? "it works" : hasUnsent(leader.id) ? "you have unsent text in its tab" : null;
+      if (held) { if (answers) why[team.id] = { why: held, now: state !== "starting" && state !== "waiting" }; continue; }
+      now.current.delete(team.id);
+      const waiting = members.filter(m => stateOf(m.tab) === "waiting").map(m => ({ from: m.handle, kind: "note" as const, text: "it waits for the user to answer a question." }));
+      const text = [...(intro ? [introText(team.name)] : []), ...(answers ? [reportText(team.name, [...reports, ...waiting])] : [])].join("\n\n");
+      if (await sendPrompt(leader.id, text, forced) !== "sent") continue;
+      sentAt.current.set(leader.id, Date.now());
+      change(team.id, w => ({ ...w, introduced: leader.sessionId, reports: answers ? w.reports.filter(r => !reports.includes(r)) : w.reports }));
+    }
+    setHolds(was => JSON.stringify(was) === JSON.stringify(why) ? was : why);
+  };
+  const tickRef = useRef(tick);
+  tickRef.current = tick;
+
+  const led = ready && loaded && bundles.some(b => b.team && leaderOf(tabs, b.id));
+  useEffect(() => {
+    if (!led) return;
+    let busy = false;
+    const timer = setInterval(async () => {
+      if (busy) return;
+      busy = true;
+      try { await tickRef.current(); } catch { /* the next one may do */ } finally { busy = false; }
+    }, TICK_MS);
+    return () => clearInterval(timer);
+  }, [led]);
+
+  return {
+    work, holds, heard,
+    set: (team, more) => change(team, w => ({ ...w, ...more })),
+    release: (team, id) => change(team, w => ({ ...w, out: w.out.map(o => o.id !== id ? o : w.ask && !o.ok ? { ...o, ok: true } : { ...o, ok: true, now: true }) })),
+    drop: (team, id) => change(team, w => dropped(w, id)),
+    report: team => { now.current.add(team); },
+    moved: (from, to) => { coming.current.add(to); for (const id of Object.keys(workRef.current)) change(id, w => moved(w, from, to)); },
+  };
+}

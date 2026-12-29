@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { X } from "lucide-react";
 import type { Bundle } from "../../lib/bundles";
-import { hasUnsent, interrupt, sendPrompt } from "../../lib/prompting";
+import { hasUnsent, interrupt, onTalk, sendPrompt, userTalked } from "../../lib/prompting";
 import { excerpt, type TabStatus } from "../../lib/tabStatus";
 import { memberState, STATE_LABEL } from "../../lib/team";
+import { EMPTY, type Outgoing } from "../../lib/teamWork";
+import type { Held as Hold, TeamWork } from "../../hooks/useTeamWork";
 import type { ProjectSettings, Tab } from "../../types";
 import { StatusDot, tabLook } from "../TabBar";
 import "../../styles/team.css";
@@ -16,15 +18,18 @@ interface Props {
   reporting: Set<string>; // tabs whose agent has told its state
   projectIcons: Record<string, ProjectSettings>;
   activeTabId: string;
+  leader?: Tab;
+  teamWork: TeamWork;
   onOpen: (tabId: string) => void;
   onRenew: (tabId: string) => void;
   onAdd: () => void;
   onHide: () => void;
 }
 
+const SHORT_TURN_MS = 5_000; // one that is over before it was seen at work
 const UNSENT = "You have unsent text in its tab.";
 
-function Member({ tab, status, reports, projectIcons, active, onOpen, onRenew }: { tab: Tab; status?: TabStatus; reports: boolean; projectIcons: Record<string, ProjectSettings>; active: boolean; onOpen: () => void; onRenew: () => void }) {
+function Member({ tab, status, reports, projectIcons, active, onOpen, onRenew, heard, role, children }: { heard: number; role?: string; children?: ReactNode; tab: Tab; status?: TabStatus; reports: boolean; projectIcons: Record<string, ProjectSettings>; active: boolean; onOpen: () => void; onRenew: () => void }) {
   const state = memberState(tab, status, reports);
   const { title, subtitle, icon } = tabLook(tab, projectIcons);
   const [text, setText] = useState("");
@@ -35,18 +40,24 @@ function Member({ tab, status, reports, projectIcons, active, onOpen, onRenew }:
   // What it last said, or asks. While it works there is nothing new to read.
   const agent = tab.agent || "claude", sessionId = tab.sessionId ?? "", projectPath = tab.projectPath ?? "";
   const working = status === "working", waiting = status === "waiting";
+  const [again, setAgain] = useState(0);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const stop = onTalk(id => { if (id === tab.id) { clearTimeout(timer); timer = setTimeout(() => setAgain(n => n + 1), SHORT_TURN_MS); } });
+    return () => { stop(); clearTimeout(timer); };
+  }, [tab.id]);
   useEffect(() => {
     if (working) return;
     let current = true;
     invoke<string | null>("last_words", { agent, sessionId, projectPath, waiting }).then(words => { if (current) setSaid(words); }).catch(() => {});
     return () => { current = false; };
-  }, [agent, sessionId, projectPath, working, waiting]);
+  }, [agent, sessionId, projectPath, working, waiting, heard, again]);
 
   const send = async (anyway = false) => {
     if (!text.trim()) return;
     setProblem(null);
     const result = await sendPrompt(tab.id, text, anyway).catch(() => "closed" as const);
-    if (result === "sent") { setSent(text.trim()); setText(""); }
+    if (result === "sent") { userTalked(tab.id); setSent(text.trim()); setText(""); }
     else if (result === "unsent") setProblem({ text: UNSENT, retry: true });
     else if (result === "closed") setProblem({ text: "This agent is not running. Open its tab to start it." });
   };
@@ -61,8 +72,9 @@ function Member({ tab, status, reports, projectIcons, active, onOpen, onRenew }:
         <StatusDot status={status} />
         <span className={`team-state ${state}`}>{STATE_LABEL[state]}</span>
       </div>
-      {subtitle && <div className="team-project">{subtitle}</div>}
+      {(subtitle || role) && <div className="team-project">{role && <strong>{role}</strong>}{subtitle}</div>}
       <div className="team-last">{last || (state === "starting" ? "Open its tab: it may still be starting, or ask something first." : "Nothing said yet.")}</div>
+      {children}
       <div className="team-acts">
         <button className={`btn ${state === "waiting" ? "btn-primary" : ""}`} onClick={onOpen}>{state === "waiting" ? "Answer" : "Open tab"}</button>
         {working && (agent === "claude" || agent === "codex") && <button className="btn" onClick={() => interrupt(tab.id)}>Stop</button>}
@@ -81,18 +93,56 @@ function Member({ tab, status, reports, projectIcons, active, onOpen, onRenew }:
   );
 }
 
+// A prompt of the orchestrator that waits.
+function Held({ item, held: { why, now }, approve, onSend, onDrop }: { item: Outgoing; held: Hold; approve: boolean; onSend: () => void; onDrop: () => void }) {
+  const [whole, setWhole] = useState(false);
+  return (
+    <div className="team-held">
+      <button className={`team-held-text ${whole ? "whole" : ""}`} aria-expanded={whole} title={whole ? "Show less" : "Show all of it"} onClick={() => setWhole(w => !w)}>
+        {item.fresh && <em>New conversation{item.text && ", then: "}</em>}{item.text}
+      </button>
+      <div className="team-held-why">{why}
+        {now && <button className="btn" onClick={onSend}>{approve ? "Send" : "Send now"}</button>}
+        <button className="btn" onClick={onDrop}>Drop</button>
+      </div>
+    </div>
+  );
+}
+
 // Beside the terminals of a team: its agents, what they do, and a place to write to each.
-export function TeamPanel({ team, members, tabStatus, reporting, projectIcons, activeTabId, onOpen, onRenew, onAdd, onHide }: Props) {
+export function TeamPanel({ team, members, tabStatus, reporting, projectIcons, activeTabId, leader, teamWork, onOpen, onRenew, onAdd, onHide }: Props) {
+  const work = teamWork.work[team.id] ?? EMPTY;
+  const answers = work.reports.filter(r => r.kind === "answer").length;
   return (
     <aside className="team-panel" aria-label={`Team ${team.name}`}>
       <div className="team-head">
         <span className="team-mark" style={{ background: team.color }} />
         <strong className="truncate">{team.name}</strong>
-        <button className="btn" onClick={onAdd}>Add project</button>
+        <button className="btn" onClick={onAdd}>Add</button>
         <button className="tab-action-btn" aria-label="Hide the team panel" title="Hide. Right-click the team's name in the tab bar to show it again." onClick={onHide}><X size={13} /></button>
       </div>
-      {members.filter(t => t.shellMode !== "raw").map(tab => (
-        <Member key={tab.id} tab={tab} status={tabStatus[tab.id]} reports={reporting.has(tab.id)} projectIcons={projectIcons} active={tab.id === activeTabId} onOpen={() => onOpen(tab.id)} onRenew={() => onRenew(tab.id)} />
+      {leader && (
+        <>
+          <Member key={leader.id} role="Orchestrator" heard={teamWork.heard} tab={leader} status={tabStatus[leader.id]} reports={reporting.has(leader.id)} projectIcons={projectIcons} active={leader.id === activeTabId} onOpen={() => onOpen(leader.id)} onRenew={() => onRenew(leader.id)}>
+            {answers > 0 && teamWork.holds[team.id] && (
+              <div className="team-held-why">{answers === 1 ? "1 answer waits" : `${answers} answers wait`}: {teamWork.holds[team.id].why}
+                {teamWork.holds[team.id].now && <button className="btn" onClick={() => teamWork.report(team.id)}>Give now</button>}
+              </div>
+            )}
+          </Member>
+          <div className="team-orders">
+            <label>Its prompts <select aria-label="How prompts are sent" value={work.ask ? "ask" : "go"} onChange={e => teamWork.set(team.id, { ask: e.target.value === "ask" })}>
+              <option value="go">Send straight away</option>
+              <option value="ask">Ask me first</option>
+            </select></label>
+            <button className={`btn ${work.paused ? "btn-primary" : ""}`} title="Holds new prompts and answers. Agents that work go on." onClick={() => teamWork.set(team.id, { paused: !work.paused })}>{work.paused ? "Continue" : "Pause"}</button>
+          </div>
+        </>
+      )}
+      {members.filter(t => t.shellMode !== "raw" && t !== leader).map(tab => (
+        <Member key={tab.id} heard={teamWork.heard} tab={tab} status={tabStatus[tab.id]} reports={reporting.has(tab.id)} projectIcons={projectIcons} active={tab.id === activeTabId} onOpen={() => onOpen(tab.id)} onRenew={() => onRenew(tab.id)}>
+          {work.out.filter(o => o.to === tab.id && teamWork.holds[o.id]).map(o => <Held key={o.id} item={o} held={teamWork.holds[o.id]} approve={!!work.ask && !o.ok} onSend={() => teamWork.release(team.id, o.id)} onDrop={() => teamWork.drop(team.id, o.id)} />)}
+        </Member>
       ))}
     </aside>
   );

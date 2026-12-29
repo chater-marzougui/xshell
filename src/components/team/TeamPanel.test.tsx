@@ -6,7 +6,8 @@ import type { Tab } from "../../types";
 
 const words = vi.hoisted(() => ({ said: "All **14** tests pass." as string | null }));
 const invoke = vi.hoisted(() => vi.fn(async (cmd: string): Promise<any> => cmd === "last_words" ? words.said : null));
-const p = vi.hoisted(() => ({ sendPrompt: vi.fn(async (): Promise<string> => "sent"), hasUnsent: vi.fn(() => false), interrupt: vi.fn() }));
+const p = vi.hoisted(() => ({ sendPrompt: vi.fn(async (): Promise<string> => "sent"), hasUnsent: vi.fn(() => false), interrupt: vi.fn(), userTalked: vi.fn(), listeners: new Set<(id: string) => void>(), onTalk: (l: any) => { p.listeners.add(l); return () => p.listeners.delete(l); } }));
+const teamWork = { work: {} as any, holds: {} as any, heard: 0, set: vi.fn(), release: vi.fn(), drop: vi.fn(), report: vi.fn(), moved: vi.fn() };
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("@tauri-apps/plugin-store", () => ({ load: vi.fn(() => Promise.resolve({ set: vi.fn(), get: vi.fn() })) }));
 vi.mock("../../lib/prompting", () => p);
@@ -20,7 +21,7 @@ afterEach(() => { act(() => root.unmount()); document.body.innerHTML = ""; });
 const tab = (id: string, over: Partial<Tab> = {}): Tab => ({ id, type: "terminal", title: id, sessionId: `s-${id}`, projectPath: `C:\\p\\${id}`, projectName: id, agent: "claude", bundleId: "x", ...over });
 const on = { open: vi.fn(), renew: vi.fn(), add: vi.fn(), hide: vi.fn() };
 const show = async (more: any = {}) => {
-  await act(async () => { root.render(<TeamPanel team={{ id: "x", name: "acme", color: "#123456", team: {} }} members={[tab("mind"), tab("car")]} tabStatus={{ car: "waiting" }} reporting={new Set(["mind", "car"])} projectIcons={{}} activeTabId="mind" onOpen={on.open} onRenew={on.renew} onAdd={on.add} onHide={on.hide} {...more} />); });
+  await act(async () => { root.render(<TeamPanel teamWork={teamWork} team={{ id: "x", name: "acme", color: "#123456", team: {} }} members={[tab("mind"), tab("car")]} tabStatus={{ car: "waiting" }} reporting={new Set(["mind", "car"])} projectIcons={{}} activeTabId="mind" onOpen={on.open} onRenew={on.renew} onAdd={on.add} onHide={on.hide} {...more} />); });
   return [...host.querySelectorAll<HTMLElement>(".team-member")];
 };
 const button = (el: Element, name: string) => [...el.querySelectorAll("button")].find(b => b.textContent === name);
@@ -94,4 +95,63 @@ test("the last words are read again when the agent is done", async () => {
   const [mind] = await show({ tabStatus: { mind: "done" } });
   expect(invoke).toHaveBeenCalledWith("last_words", { agent: "claude", sessionId: "s-mind", projectPath: "C:\\p\\mind", waiting: false });
   expect(mind.querySelector(".team-last")!.textContent).toBe("Now done");
+});
+test("the user's own message is known as theirs", async () => {
+  const [mind] = await show();
+  await write(mind, "fix it"); await enter(mind);
+  expect(p.userTalked).toHaveBeenCalledWith("mind");
+});
+test("without an orchestrator there is nothing about its prompts", async () => {
+  await show();
+  expect(host.querySelector(".team-orders")).toBeNull();
+});
+const led = (work: any, holds: any) => { const lead = tab("lead", { leads: true }); return show({ leader: lead, members: [tab("mind"), lead], teamWork: { ...teamWork, work: { x: { out: [], reports: [], asked: [], ...work } }, holds } }); };
+test("the orchestrator stands first, with how its prompts are sent, and pause", async () => {
+  const [first, mind, ...more] = await led({}, {});
+  expect(first.textContent).toContain("Orchestrator");
+  expect(mind.textContent).not.toContain("Orchestrator");
+  expect(more).toEqual([]);
+  const select = host.querySelector<HTMLSelectElement>(".team-orders select")!;
+  await act(async () => { select.value = "ask"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(teamWork.set).toHaveBeenCalledWith("x", { ask: true });
+  await click(button(host, "Pause")!);
+  expect(teamWork.set).toHaveBeenLastCalledWith("x", { paused: true });
+  await led({ paused: true }, {});
+  await click(button(host, "Continue")!);
+  expect(teamWork.set).toHaveBeenLastCalledWith("x", { paused: false });
+});
+test("held prompts show why, and are sent or dropped", async () => {
+  const out = [{ id: "1", to: "mind", name: "mind", text: "fix the door" }, { id: "2", to: "mind", name: "mind", text: "", fresh: true }];
+  const [, mind] = await led({ out, ask: true }, { 1: { why: "Waits for your OK", now: true }, 2: { why: "Waits for the one before", now: false } });
+  const [one, two] = [...mind.querySelectorAll(".team-held")];
+  expect(one.textContent).toContain("fix the door");
+  expect(two.textContent).toContain("New conversation");
+  expect(button(two, "Send now")).toBeUndefined();
+  await click(button(one, "Send")!);
+  expect(teamWork.release).toHaveBeenCalledWith("x", "1");
+  await click(button(two, "Drop")!);
+  expect(teamWork.drop).toHaveBeenCalledWith("x", "2");
+});
+test("answers that wait for the orchestrator can be given now, not when keys would answer its question", async () => {
+  const reports = [{ from: "mind", kind: "answer", text: "a" }, { from: "mind", kind: "note", text: "n" }];
+  const [first] = await led({ reports }, { x: { why: "you have unsent text in its tab", now: true } });
+  expect(first.textContent).toContain("1 answer waits: you have unsent text");
+  await click(button(first, "Give now")!);
+  expect(teamWork.report).toHaveBeenCalledWith("x");
+  const [asks] = await led({ reports }, { x: { why: "it asks you something", now: false } });
+  expect(button(asks, "Give now")).toBeUndefined();
+});
+test("a turn too short to be seen at work is still shown", async () => {
+  vi.useFakeTimers();
+  try {
+    words.said = "Old";
+    await show();
+    words.said = "Quick answer";
+    act(() => p.listeners.forEach(l => l("mind")));
+    await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+    expect(host.querySelectorAll(".team-last")[0].textContent).toBe("Quick answer");
+    words.said = "To the orchestrator";
+    const [mind] = await show({ teamWork: { ...teamWork, heard: 1 } });
+    expect(mind.querySelector(".team-last")!.textContent).toBe("To the orchestrator");
+  } finally { vi.useRealTimers(); }
 });

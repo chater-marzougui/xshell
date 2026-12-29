@@ -22,7 +22,7 @@ import { promptRef } from "../lib/promptRef";
 import { panelShortcut } from "../lib/panelKeys";
 import { withKeys } from "../lib/shortcuts";
 import { endText } from "../lib/sessionEnd";
-import { receive } from "../lib/prompting";
+import { receive, userTalked } from "../lib/prompting";
 import { Unsent } from "../lib/unsent";
 import { createTerminal, linkClicks, type LinkClicks, onAttention as listenForAttention, openLinkOnModifier } from "../lib/createTerminal";
 import { outputReporter } from "../lib/busyTabs";
@@ -606,7 +606,9 @@ export function TerminalTab({ tab, background, isActive, gitLazyPolling, gitChan
       const unsent = new Unsent();
       const onDataDisposable = term.onData((data) => {
         if (linksRef.current?.ours(data)) return;
+        const had = unsent.any;
         unsent.typed(data, waitingRef.current);
+        if (had && data.endsWith("\r") && !unsent.any && !waitingRef.current) userTalked(id);
         invoke("write_terminal", { id, data }).catch(() => {});
       });
 
@@ -631,7 +633,7 @@ export function TerminalTab({ tab, background, isActive, gitLazyPolling, gitChan
         // user's default shell setting, so claude runs under the shell the user picked.
         const effectiveShellId = tabRef.current.shellId || (shellMode === "claude" ? defaultShellId : null);
         const shellCommand = effectiveShellId ? (getShellById(effectiveShellId)?.command || null) : null;
-        await invoke("spawn_terminal", { id, sessionId: tabRef.current.sessionId || null, cwd: tabRef.current.projectPath || ".", cols: term.cols, rows: term.rows, shellMode, shellCommand, shellId: effectiveShellId, agent: tabRef.current.agent || null, fullscreenRendering, forceSyncOutput, onData, onExit });
+        await invoke("spawn_terminal", { id, sessionId: tabRef.current.sessionId || null, cwd: tabRef.current.projectPath || ".", cols: term.cols, rows: term.rows, shellMode, shellCommand, shellId: effectiveShellId, agent: tabRef.current.agent || null, leads: !!tabRef.current.leads, fullscreenRendering, forceSyncOutput, onData, onExit });
         // Typed rather than passed to the shell: it is in the history to connect again.
         if (tabRef.current.sshHost) await invoke("write_terminal", { id, data: `ssh ${tabRef.current.sshHost}\r` });
         if (shells.get(id) === "starting") typeWhenStarted(id, tabRef.current);

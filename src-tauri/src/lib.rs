@@ -24,6 +24,8 @@ mod leftovers;
 mod live;
 mod look;
 mod last_words;
+mod team;
+pub use team::command as team_command;
 mod notify;
 mod preview;
 mod pty_stream;
@@ -1973,7 +1975,7 @@ fn resolve_gitbash_path() -> Option<PathBuf> {
 // the backlog and inject a hard reset rather than slice a CSI sequence in half.
 
 #[tauri::command]
-fn spawn_terminal(app: tauri::AppHandle, state: State<'_, AppState>, id: String, session_id: Option<String>, cwd: String, cols: u16, rows: u16, shell_mode: Option<String>, shell_command: Option<String>, shell_id: Option<String>, agent: Option<String>, fullscreen_rendering: Option<bool>, force_sync_output: Option<bool>, on_data: Channel<Response>, on_exit: Channel<i32>) -> Result<(), String> {
+fn spawn_terminal(app: tauri::AppHandle, state: State<'_, AppState>, id: String, session_id: Option<String>, cwd: String, cols: u16, rows: u16, shell_mode: Option<String>, shell_command: Option<String>, shell_id: Option<String>, agent: Option<String>, leads: Option<bool>, fullscreen_rendering: Option<bool>, force_sync_output: Option<bool>, on_data: Channel<Response>, on_exit: Channel<i32>) -> Result<(), String> {
     let pty_system = native_pty_system();
     let pair = pty_system.openpty(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 }).map_err(|e| format!("Failed to open PTY: {}", e))?;
 
@@ -2015,6 +2017,8 @@ fn spawn_terminal(app: tauri::AppHandle, state: State<'_, AppState>, id: String,
                 }
             }
         }
+        // Last: it takes all arguments that follow.
+        if leads == Some(true) && agent_bin == "claude" { v.extend(team::ALLOWED.map(String::from)); }
         v
     };
     let shell_kind = shell_id.as_deref().unwrap_or("");
@@ -2143,6 +2147,7 @@ fn spawn_terminal(app: tauri::AppHandle, state: State<'_, AppState>, id: String,
     if mode != "raw" && agent_bin == "codex" { codex_daemon::repair(); }
     // Codex runs its commands in a service shared by all its tabs, so they can't be told apart.
     if mode != "raw" && agent_bin == "codex" { cmd.env_remove(leftovers::MARK); } else { cmd.env(leftovers::MARK, leftovers::mark(&app, &id)); }
+    if mode != "raw" && agent_bin != "codex" { for (key, value) in team::env(&app, &id, cmd.get_env("PATH").map(|p| p.to_os_string()).as_deref()) { cmd.env(key, value); } }
     // Empty cwd → fall back to the user's home directory (raw shells launched from home view).
     let effective_cwd = if cwd.is_empty() {
         dirs::home_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| ".".to_string())
@@ -2187,6 +2192,7 @@ fn resize_terminal(state: State<'_, AppState>, id: String, cols: u16, rows: u16)
 fn close_terminal(state: State<'_, AppState>, id: String) -> Result<(), String> {
     let mut terminals = state.terminals.lock().unwrap();
     terminals.remove(&id);
+    team::closed(&id);
     Ok(())
 }
 
@@ -3432,7 +3438,7 @@ pub fn run() {
                 set_low_memory(_window, _window.is_minimized().unwrap_or(false));
             }
         })
-        .invoke_handler(tauri::generate_handler![take_frame_keys, last_words::last_words, remote::git_check_remote, remote::git_pull, remote::list_git_repos, ssh::list_ssh_hosts, leftovers::list_leftovers, leftovers::stop_leftovers, run::list_project_scripts, run::terminal_is_busy, run::terminal_is_open, list_claude_projects, get_sessions, get_all_recent_sessions, get_session_messages, read_image_base64, save_dropped_file, read_text_file, reveal_in_explorer, editors::list_editors, editors::open_in_editor, list_dir, search::find_files, search::find_text, search::view_file, save::save_file, theme_file::save_theme_file, look::publish_look, look::answer_look, look::take_look_change, look::keep_picture, look::set_look_skill, search::resolve_paths, hunks::git_apply_hunk, history::search_history, commit::git_commit, commit::git_push, commit::write_commit_message, notify::notify, notify::clear_notification, animations::import_animation, animations::read_animation, animations::delete_animation, sketch::list_sketches, sketch::new_sketch, sketch::load_sketch, sketch::save_sketch, sketch::rename_sketch, sketch::delete_sketch, sketch::sketch_drawing_stem, sketch::read_sketch_drawing, sketch::accept_sketch_drawing, sketch::draw_on_sketch, open_url, preview::allow_preview, preview::open_in_browser, preview::read_file_bytes, get_username, get_home_dir, get_project_skills, get_project_memories, get_git_status, get_git_log, git_diff, get_git_root, git_stage, git_unstage, git_discard, list_git_branches, git_checkout, list_project_session_ids, detect_session_branch, probe_statusline_setup, get_global_rate_limits, detect_agent_binary, list_codex_projects, list_cursor_projects, list_opencode_projects, list_antigravity_projects, get_codex_context, get_cursor_context, get_opencode_context, get_antigravity_context, get_claude_cost_summary, get_codex_usage, awake::keep_awake, close_guard::close_answered, spawn_terminal, write_terminal, resize_terminal, close_terminal, get_live_agents])
+        .invoke_handler(tauri::generate_handler![take_frame_keys, last_words::last_words, team::take_team_requests, team::answer_team_request, remote::git_check_remote, remote::git_pull, remote::list_git_repos, ssh::list_ssh_hosts, leftovers::list_leftovers, leftovers::stop_leftovers, run::list_project_scripts, run::terminal_is_busy, run::terminal_is_open, list_claude_projects, get_sessions, get_all_recent_sessions, get_session_messages, read_image_base64, save_dropped_file, read_text_file, reveal_in_explorer, editors::list_editors, editors::open_in_editor, list_dir, search::find_files, search::find_text, search::view_file, save::save_file, theme_file::save_theme_file, look::publish_look, look::answer_look, look::take_look_change, look::keep_picture, look::set_look_skill, search::resolve_paths, hunks::git_apply_hunk, history::search_history, commit::git_commit, commit::git_push, commit::write_commit_message, notify::notify, notify::clear_notification, animations::import_animation, animations::read_animation, animations::delete_animation, sketch::list_sketches, sketch::new_sketch, sketch::load_sketch, sketch::save_sketch, sketch::rename_sketch, sketch::delete_sketch, sketch::sketch_drawing_stem, sketch::read_sketch_drawing, sketch::accept_sketch_drawing, sketch::draw_on_sketch, open_url, preview::allow_preview, preview::open_in_browser, preview::read_file_bytes, get_username, get_home_dir, get_project_skills, get_project_memories, get_git_status, get_git_log, git_diff, get_git_root, git_stage, git_unstage, git_discard, list_git_branches, git_checkout, list_project_session_ids, detect_session_branch, probe_statusline_setup, get_global_rate_limits, detect_agent_binary, list_codex_projects, list_cursor_projects, list_opencode_projects, list_antigravity_projects, get_codex_context, get_cursor_context, get_opencode_context, get_antigravity_context, get_claude_cost_summary, get_codex_usage, awake::keep_awake, close_guard::close_answered, spawn_terminal, write_terminal, resize_terminal, close_terminal, get_live_agents])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
