@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { afterClose, type Leftover, type LeftoverMode } from "../lib/leftovers";
+import { pollWhileShown } from "../lib/shown";
 
 const wait = (ms: number) => new Promise<void>(done => setTimeout(done, ms));
 const REFRESH_MS = 15_000;
@@ -36,8 +37,7 @@ export function useLeftovers(tabIds: string[], ready: boolean, mode: LeftoverMod
   const any = left.length > 0;
   useEffect(() => {
     if (!any) return;
-    const timer = setInterval(refresh, REFRESH_MS);
-    return () => clearInterval(timer);
+    return pollWhileShown(refresh, REFRESH_MS);
   }, [any, refresh]);
 
   const keep = useCallback((tab: string) => setAsking(prev => prev.filter(t => t !== tab)), []);

@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Check, FileText, MessageSquarePlus, Minus, RotateCcw } from "lucide-react";
 import { hunkPatches, parseDiff, type DiffMode, type DiffRow } from "../lib/diff";
 import { highlightLine, langForPath } from "../lib/highlight";
+import { pollWhileShown } from "../lib/shown";
 
 const REFRESH_MS = 2000;
 const MODE_LABEL: Record<DiffMode, string> = { unstaged: "Changes", staged: "Kept (staged)", untracked: "New file" };
@@ -37,8 +38,7 @@ export function DiffReview({ cwd, path, mode, visible, onChanged, onOpenFile, on
   useEffect(() => {
     if (!visible) return;
     load();
-    const id = window.setInterval(load, REFRESH_MS);
-    return () => window.clearInterval(id);
+    return pollWhileShown(load, REFRESH_MS);
   }, [visible, load]);
 
   const { hunks, notes, adds, dels } = useMemo(() => {

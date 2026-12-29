@@ -255,7 +255,7 @@ fn stats_path_for(session_id: &str) -> Option<PathBuf> {
 }
 
 // What the lists show about a Claude session, gathered line by line.
-#[derive(Default, Clone)]
+#[derive(Default, Clone, Serialize, Deserialize)]
 struct ClaudeChat {
     // Three independent title sources. `custom-title` is what `/rename` writes (also `claude -n`,
     // though the app no longer uses that flag). `agent-name` mirrors `custom-title` for branched
@@ -393,6 +393,29 @@ impl tail::FromLines for ClaudeChat {
     }
 }
 
+// Where the chats read so far are remembered between starts; none in tests.
+static CHATS_DIR: OnceLock<PathBuf> = OnceLock::new();
+fn claude_chats() -> &'static tail::Tails<ClaudeChat> {
+    static TAILS: OnceLock<tail::Tails<ClaudeChat>> = OnceLock::new();
+    TAILS.get_or_init(|| tail::Tails::open(CHATS_DIR.get().map(|d| d.join("claude-chats.json"))))
+}
+fn codex_chats() -> &'static tail::Tails<CodexChat> {
+    static TAILS: OnceLock<tail::Tails<CodexChat>> = OnceLock::new();
+    TAILS.get_or_init(|| tail::Tails::open(CHATS_DIR.get().map(|d| d.join("codex-chats.json"))))
+}
+// What is new since the last time is read again after a start, so this need not be often.
+fn remember_chats(dir: PathBuf) {
+    let _ = CHATS_DIR.set(dir);
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_secs(20));
+        loop {
+            claude_chats().save();
+            codex_chats().save();
+            std::thread::sleep(std::time::Duration::from_secs(300));
+        }
+    });
+}
+
 fn parse_session(path: &std::path::Path, project_name: &str, project_path: &str) -> Option<SessionInfo> {
     let session_id = path.file_stem()?.to_string_lossy().to_string();
     let metadata = fs::metadata(path).ok()?;
@@ -414,8 +437,7 @@ fn parse_session(path: &std::path::Path, project_name: &str, project_path: &str)
         }
     }
 
-    static TAILS: OnceLock<tail::Tails<ClaudeChat>> = OnceLock::new();
-    let ClaudeChat { custom_title, agent_name, ai_title, first_human_message, message_count, git_branch, claude_version, tool_use_count, duration_ms, last_message_ts, latest_model, last_input, last_cache_creation, last_cache_read, max_context_observed, total_input_tokens, total_cache_creation_tokens, total_cache_read_tokens, total_output_tokens, daily_tokens, .. } = TAILS.get_or_init(tail::Tails::new).read(path, Clone::clone)?;
+    let ClaudeChat { custom_title, agent_name, ai_title, first_human_message, message_count, git_branch, claude_version, tool_use_count, duration_ms, last_message_ts, latest_model, last_input, last_cache_creation, last_cache_read, max_context_observed, total_input_tokens, total_cache_creation_tokens, total_cache_read_tokens, total_output_tokens, daily_tokens, .. } = claude_chats().read(path, Clone::clone)?;
 
     let mut context_tokens = last_input + last_cache_creation + last_cache_read;
     // Auto-detect 1M context: a 200k-limit session would have auto-compacted well before
@@ -560,7 +582,7 @@ fn codex_message(payload: &serde_json::Value) -> Option<(&'static str, String)> 
 }
 
 // The same for a Codex session.
-#[derive(Default, Clone)]
+#[derive(Default, Clone, Serialize, Deserialize)]
 struct CodexChat {
     session_id: String,
     cwd: String,
@@ -634,8 +656,7 @@ impl tail::FromLines for CodexChat {
 }
 
 fn parse_codex_session(path: &std::path::Path, names: &HashMap<String, String>) -> Option<SessionInfo> {
-    static TAILS: OnceLock<tail::Tails<CodexChat>> = OnceLock::new();
-    let CodexChat { session_id, cwd, git_branch, cli_version, model, first_user_message, message_count, context_tokens, context_limit, last_ts, daily_tokens, last_totals, .. } = TAILS.get_or_init(tail::Tails::new).read(path, Clone::clone)?;
+    let CodexChat { session_id, cwd, git_branch, cli_version, model, first_user_message, message_count, context_tokens, context_limit, last_ts, daily_tokens, last_totals, .. } = codex_chats().read(path, Clone::clone)?;
 
     if session_id.is_empty() || cwd.is_empty() { return None; }
     let timestamp = if last_ts.is_empty() { fs::metadata(path).ok().and_then(|m| m.modified().ok()).map(system_time_to_iso).unwrap_or_default() } else { last_ts };
@@ -3349,6 +3370,7 @@ fn set_low_memory(window: &tauri::Window, low: bool) {
     use windows_core::Interface;
     static LOW: AtomicBool = AtomicBool::new(false);
     if LOW.swap(low, Ordering::Relaxed) == low { return; }
+    let _ = tauri::Emitter::emit(window, "window-minimized", low); // src/lib/shown.ts
     let Some(webview) = window.app_handle().get_webview_window(window.label()) else { return };
     let _ = webview.with_webview(move |w| unsafe {
         let _ = w.controller().CoreWebView2()
@@ -3378,6 +3400,7 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol("xpreview", preview::protocol)
         .manage(AppState { terminals: Mutex::new(HashMap::new()) })
         .setup(|app| {
+            if let Ok(dir) = tauri::Manager::path(app).app_cache_dir() { remember_chats(dir); }
             // The main window is built here rather than from tauri.conf.json (`create: false`):
             // the config cannot enable clipboard access. Without it WebKitGTK rejects
             // `navigator.clipboard` reads, so Ctrl+V and right-click paste did nothing on Linux.

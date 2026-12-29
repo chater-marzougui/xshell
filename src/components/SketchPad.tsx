@@ -12,6 +12,7 @@ import { DROP_PATHS_EVENT } from "../lib/pathDrag";
 import { matches, useShortcuts, withKeys } from "../lib/shortcuts";
 import { exportSize, imageFileName, isImagePath, shapesToSend, sketchName } from "../lib/sketch";
 import { loadPicture } from "../lib/sketchPicture";
+import { pollWhileShown } from "../lib/shown";
 
 // Fonts come from the app itself (see vite.config.ts), so drawing works offline.
 (window as unknown as { EXCALIDRAW_ASSET_PATH: string }).EXCALIDRAW_ASSET_PATH = "/assets/excalidraw/";
@@ -128,8 +129,7 @@ export default function SketchPad({ path, root, visible, theme, onAddFiles, onAs
       if (wasEmpty) api.scrollToContent(undefined, FIT);
     };
     refresh();
-    const id = window.setInterval(refresh, REFRESH_MS);
-    return () => window.clearInterval(id);
+    return pollWhileShown(refresh, REFRESH_MS);
   }, [visible, api, path]);
 
   // Drawings the agent made for this sketch, also while another file is in front.

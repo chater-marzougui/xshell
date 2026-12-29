@@ -46,6 +46,7 @@ import { getShellById } from "../shells";
 import { AGENTS } from "../agents";
 import { useActiveTheme } from "../hooks/useTheme";
 import { terminalBackground, terminalPalette, type ThemeKind } from "../lib/themes";
+import { pollWhileShown } from "../lib/shown";
 
 const DEFAULT_FONT_SIZE = 14;
 const MIN_FONT_SIZE = 8;
@@ -945,8 +946,7 @@ export function TerminalTab({ tab, background, isActive, gitLazyPolling, gitChan
     const shouldPoll = gitLazyPolling ? showGitPanel : true;
     if (!shouldPoll) return;
     fetchGitStatus();
-    const interval = setInterval(fetchGitStatus, 3000);
-    return () => clearInterval(interval);
+    return pollWhileShown(fetchGitStatus, 3000);
   }, [isActive, tab.projectPath, gitLazyPolling, showGitPanel, isClaudeSession, fetchGitStatus]);
 
   // Drop stale stats whenever the underlying session changes (raw shell / no sessionId /
@@ -972,8 +972,8 @@ export function TerminalTab({ tab, background, isActive, gitLazyPolling, gitChan
       } catch (_) {}
     };
     fetchStats();
-    const interval = setInterval(fetchStats, 4000);
-    return () => { cancelled = true; clearInterval(interval); };
+    const stop = pollWhileShown(fetchStats, 4000);
+    return () => { cancelled = true; stop(); };
   }, [isActive, isClaudeSession, tab.sessionId, projectEncodedName]);
 
   // Poll every 5s, but only while this tab is the active (focused) one. Background tabs
@@ -985,8 +985,7 @@ export function TerminalTab({ tab, background, isActive, gitLazyPolling, gitChan
     if (!tab.projectPath || !tab.sessionId) return;
     if ((tab.shellMode || "claude") !== "claude") return;
     checkBranch();
-    const interval = window.setInterval(checkBranch, 5000);
-    return () => window.clearInterval(interval);
+    return pollWhileShown(checkBranch, 5000);
   }, [isActive, tab.projectPath, tab.sessionId, tab.shellMode, checkBranch]);
 
   // Refresh commit history whenever the History tab is shown, and when `ahead` changes

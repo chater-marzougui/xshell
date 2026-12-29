@@ -6,6 +6,7 @@ import { OpenAIIcon } from "./OpenAIIcon";
 import { ttProps, type TtFns } from "./Tooltip";
 import { timeAgo } from "../utils";
 import type { ClaudeCostSummary, CodexUsage, SessionInfo } from "../types";
+import { pollWhileShown } from "../lib/shown";
 
 interface GlobalRateLimits {
   five_hour_pct: number | null;
@@ -79,8 +80,8 @@ export function UsageStrip({ recentSessions, tt, onOpenSettings }: UsageStripPro
       invoke<CodexUsage>("get_codex_usage").then(v => { if (!cancelled) setCodex(v); }).catch(() => {});
     };
     refresh();
-    const timer = setInterval(refresh, 60000);
-    return () => { cancelled = true; clearInterval(timer); };
+    const stop = pollWhileShown(refresh, 60000);
+    return () => { cancelled = true; stop(); };
   }, []);
 
   const today = localDate(new Date());

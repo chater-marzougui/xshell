@@ -13,6 +13,7 @@ import { codeChunks, highlightLines, langForPath } from "../lib/highlight";
 import type { OpenFiles } from "../lib/openFiles";
 import { matches as isShortcut, useShortcuts, withKeys, type ShortcutId } from "../lib/shortcuts";
 import { isImagePath } from "../lib/sketch";
+import { pollWhileShown } from "../lib/shown";
 
 const RenderedFile = lazy(() => import("./RenderedFile"));
 const CodeEditor = lazy(() => import("./CodeEditor"));
@@ -63,8 +64,8 @@ function useFileView(tab: string, path: string, visible: boolean, saving: boolea
         .catch(e => { if (current()) { setError(String(e)); last.current = null; } });
     };
     load();
-    const id = window.setInterval(load, REFRESH_MS);
-    return () => { alive = false; window.clearInterval(id); };
+    const stop = pollWhileShown(load, REFRESH_MS);
+    return () => { alive = false; stop(); };
   }, [tab, path, visible, saving]);
   // The user's own save: no need to wait for the next look, nor to take it for a change by somebody else.
   const saved = (now: TextView) => { last.current = now; setView(now); setError(null); };

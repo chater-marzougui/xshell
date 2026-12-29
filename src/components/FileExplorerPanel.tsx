@@ -9,6 +9,7 @@ import { TextSearch } from "./TextSearch";
 import { EditorMenuItems } from "./OpenInEditor";
 import { useEditors } from "../lib/editors";
 import type { NameHit } from "./QuickOpen";
+import { pollWhileShown } from "../lib/shown";
 
 // Agent config folders get their brand icon instead of a generic folder — a little flourish
 // so `.claude` / `.codex` / `.cursor` / `.opencode` / `.agents` (Antigravity) are recognizable
@@ -192,8 +193,7 @@ export function FileExplorerPanel({ rootPath, terminalId, mode, onModeChange, te
   useEffect(() => {
     if (!visible || searchOpen || mode !== "files") return;
     setTick(t => t + 1); // refresh right away on (re)show, then keep polling
-    const id = window.setInterval(() => setTick(t => t + 1), 2500);
-    return () => window.clearInterval(id);
+    return pollWhileShown(() => setTick(t => t + 1), 2500);
   }, [visible, searchOpen, mode]);
   const loadRef = useRef(load);
   loadRef.current = load;

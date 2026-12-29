@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { pickRepo, type GitRepo } from "../lib/gitNews";
 import type { GitStatus } from "../types";
+import { pollWhileShown } from "../lib/shown";
 
 const COUNT_MS = 10_000;
 const storageKey = (project: string) => `git-repo:${project.toLowerCase()}`;
@@ -37,8 +38,8 @@ export function useGitRepos(project: string | undefined, enabled: boolean, poll:
   useEffect(() => {
     if (!poll || !several) return;
     let stale = false;
-    const timer = setInterval(() => countChanges(repos).then(c => { if (!stale) setChanges(c); }), COUNT_MS);
-    return () => { stale = true; clearInterval(timer); };
+    const stop = pollWhileShown(() => { countChanges(repos).then(c => { if (!stale) setChanges(c); }); }, COUNT_MS);
+    return () => { stale = true; stop(); };
   }, [poll, several, repos]);
 
   const pick = useCallback((path: string) => {

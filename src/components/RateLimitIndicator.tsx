@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Activity } from "lucide-react";
 import { AGENTS, AgentIcon, type AgentId } from "../agents";
 import type { CodexUsage } from "../types";
+import { pollWhileShown } from "../lib/shown";
 
 // Claude's account-wide rate-limit snapshot, sourced from the freshest xshell-stats file
 // across all sessions. Claude Code reports the same 5h/7d numbers on every session's
@@ -135,10 +136,10 @@ export function RateLimitIndicator({ showClaude, showCodex }: { showClaude: bool
     if (!showClaude) { setClaude(null); return; }
     const fetch = () => invoke<GlobalRateLimits>("get_global_rate_limits").then(d => { if (!cancelled) setClaude(d); }).catch(() => {});
     fetch();
-    const id = setInterval(fetch, 8000);
+    const stop = pollWhileShown(fetch, 8000);
     const onFocus = () => fetch();
     window.addEventListener("focus", onFocus);
-    return () => { cancelled = true; clearInterval(id); window.removeEventListener("focus", onFocus); };
+    return () => { cancelled = true; stop(); window.removeEventListener("focus", onFocus); };
   }, [showClaude]);
 
   useEffect(() => {
@@ -146,10 +147,10 @@ export function RateLimitIndicator({ showClaude, showCodex }: { showClaude: bool
     if (!showCodex) { setCodex(null); return; }
     const fetch = () => invoke<CodexUsage>("get_codex_usage").then(d => { if (!cancelled) setCodex(d); }).catch(() => {});
     fetch();
-    const id = setInterval(fetch, 30000);
+    const stop = pollWhileShown(fetch, 30000);
     const onFocus = () => fetch();
     window.addEventListener("focus", onFocus);
-    return () => { cancelled = true; clearInterval(id); window.removeEventListener("focus", onFocus); };
+    return () => { cancelled = true; stop(); window.removeEventListener("focus", onFocus); };
   }, [showCodex]);
 
   // Assemble the visible sources. An agent contributes only when enabled AND it actually
