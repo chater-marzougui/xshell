@@ -10,6 +10,8 @@ import { EMPTY, type Outgoing } from "../../lib/teamWork";
 import type { Held as Hold, TeamWork } from "../../hooks/useTeamWork";
 import type { ProjectSettings, Tab } from "../../types";
 import { StatusDot, tabLook } from "../TabBar";
+import { NO_MESSAGES } from "../../lib/teamLog";
+import { FlowOverview } from "./TeamFlow";
 import "../../styles/team.css";
 
 interface Props {
@@ -28,6 +30,8 @@ interface Props {
   onEndHandover: (done: boolean) => void;
   onAdd: () => void;
   onHide: () => void;
+  flowShown?: boolean;
+  onFlow?: () => void; // shows all messages, or the terminal again
   onReorder: (tabIds: string[]) => void;
 }
 
@@ -66,7 +70,7 @@ function Member({ tab, status, reports, projectIcons, active, onOpen, onRenew, d
     if (!text.trim()) return;
     setProblem(null);
     const result = await sendPrompt(tab.id, text, anyway).catch(() => "closed" as const);
-    if (result === "sent") { userTalked(tab.id); setSent(text.trim()); setText(""); }
+    if (result === "sent") { userTalked(tab.id, text.trim()); setSent(text.trim()); setText(""); }
     else if (result === "unsent") setProblem({ text: UNSENT, retry: true });
     else if (result === "closed") setProblem({ text: "This agent is not running. Open its tab to start it." });
   };
@@ -122,7 +126,7 @@ function Held({ item, held: { why, now }, approve, onSend, onDrop }: { item: Out
 }
 
 // Beside the terminals of a team: its agents, what they do, and a place to write to each.
-export function TeamPanel({ team, members, tabStatus, reporting, projectIcons, activeTabId, leader, teamWork, onOpen, onRenew, onHandover, onNotes, onEndHandover, onAdd, onHide, onReorder }: Props) {
+export function TeamPanel({ team, members, tabStatus, reporting, projectIcons, activeTabId, leader, teamWork, onOpen, onRenew, onHandover, onNotes, onEndHandover, onAdd, onHide, onReorder, flowShown = false, onFlow = () => {} }: Props) {
   const work = teamWork.work[team.id] ?? EMPTY;
   const [noNotes, setNoNotes] = useState(false);
   const { handover, notes } = work, held = teamWork.holds[team.id];
@@ -144,6 +148,7 @@ export function TeamPanel({ team, members, tabStatus, reporting, projectIcons, a
         <button className="btn" onClick={onAdd}>Add</button>
         <button className="tab-action-btn" aria-label="Hide the team panel" title="Hide. Right-click the team's name in the tab bar to show it again." onClick={onHide}><X size={13} /></button>
       </div>
+      {leader && <FlowOverview messages={teamWork.messages[team.id] ?? NO_MESSAGES} leader={leader} members={agents} projectIcons={projectIcons} shown={flowShown} onToggle={onFlow} />}
       {leader && (
         <>
           <Member key={leader.id} role="Orchestrator" heard={teamWork.heard} tab={leader} status={tabStatus[leader.id]} reports={reporting.has(leader.id)} projectIcons={projectIcons} active={leader.id === activeTabId} onOpen={() => onOpen(leader.id)} onRenew={() => onRenew(leader.id)}>

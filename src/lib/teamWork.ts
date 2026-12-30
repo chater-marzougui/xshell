@@ -6,8 +6,8 @@ import { excerpt } from "./tabStatus";
 import { folderName, STATE_LABEL, type MemberState } from "./team";
 
 // A prompt on its way to a member. `fresh`: in a new conversation. `ok`: the user approved it.
-// `now`: the user wants it sent whatever else holds it.
-export interface Outgoing { id: string; to: string; name: string; text: string; fresh?: boolean; ok?: boolean; now?: boolean }
+// `now`: the user wants it sent whatever else holds it. `renewed`: its new conversation is there.
+export interface Outgoing { id: string; to: string; name: string; text: string; fresh?: boolean; ok?: boolean; now?: boolean; renewed?: boolean }
 // Orders are xshell's own words. Notes wait until there is an answer to go with: they are not worth a turn of the leader.
 export interface Report { from: string; kind: "answer" | "note" | "order"; text: string }
 export interface Work {

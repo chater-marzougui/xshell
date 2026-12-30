@@ -287,7 +287,7 @@ input, textarea, [contenteditable="true"], .xterm, .xterm *, .selectable { user-
 .tab-bar-drag { flex: 1 0 0; -webkit-app-region: drag; min-width: 0; }
 
 /* A bundle of tabs: its label, and a line under its tabs. */
-.tab-bundle { align-self: center; flex: none; display: flex; align-items: center; gap: 6px; max-width: 180px; height: 24px; margin: 0 4px; padding: 0 9px; border: none; border-radius: 7px; background: var(--bundle-color); color: #fff; font: 600 11px var(--font-sans); cursor: pointer; user-select: none; }
+.tab-bundle { position: relative; touch-action: none; align-self: center; flex: none; display: flex; align-items: center; gap: 6px; max-width: 180px; height: 24px; margin: 0 4px; padding: 0 9px; border: none; border-radius: 7px; background: var(--bundle-color); color: #fff; font: 600 11px var(--font-sans); cursor: pointer; user-select: none; }
 .tab-bundle:hover { filter: brightness(1.12); }
 .tab-bundle.active { box-shadow: 0 0 0 2px var(--bg-surface), 0 0 0 3.5px var(--bundle-color); }
 .tab-bundle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
@@ -330,8 +330,9 @@ input, textarea, [contenteditable="true"], .xterm, .xterm *, .selectable { user-
 .tab-item.tab-dragging { opacity: 0.35; }
 
 /* The copy of a dragged tab or agent under the mouse (hooks/useDragReorder.ts). */
-.drag-ghost { position: fixed !important; top: 0; left: 0; z-index: 3500; margin: 0 !important; box-sizing: border-box; pointer-events: none; animation: none !important; transition: none !important; background: var(--bg-elevated) !important; border: 1px solid var(--accent-terracotta) !important; border-radius: 7px; box-shadow: 0 8px 20px rgba(0,0,0,0.45); will-change: transform; }
+.drag-ghost { position: fixed !important; top: 0; left: 0; z-index: 3500; margin: 0 !important; box-sizing: border-box; pointer-events: none; animation: none !important; transition: none !important; background: var(--bg-elevated) !important; outline: 1px solid var(--accent-terracotta); border-radius: 7px; box-shadow: 0 8px 20px rgba(0,0,0,0.45); will-change: transform; }
 body:has(> .drag-ghost) .tab-tooltip { display: none; }
+.tab-bundle.drag-ghost { background: var(--bundle-color) !important; }
 
 /* Close button reserves no layout space — it's anchored to the tab's right edge and fades in on hover.
    No backdrop by default (avoids a mismatched fade); it only gets a chip background on direct hover. */

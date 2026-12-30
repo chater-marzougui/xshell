@@ -66,9 +66,12 @@ export function newAlerts(prev: Record<string, TabStatus>, next: Record<string, 
 
 const EXCERPT = 160; // about what a notification has room for
 
-// The start of a message on one line, without its markdown.
+// A message without its markdown.
+export const plain = (message: string) => message.replace(/^\s*```.*$/gm, "").replace(/^\s*(#{1,6}|[-*+>])\s+/gm, "").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\*\*|`/g, "");
+
+// Its start, on one line.
 export function excerpt(message: string): string {
-  const text = message.replace(/^\s*```.*$/gm, "").replace(/^\s*(#{1,6}|[-*+>])\s+/gm, "").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\*\*|`/g, "").replace(/\s+/g, " ").trim();
+  const text = plain(message).replace(/\s+/g, " ").trim();
   const letters = [...text];
   return letters.length > EXCERPT ? `${letters.slice(0, EXCERPT).join("").trimEnd()}…` : text;
 }

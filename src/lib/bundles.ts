@@ -53,3 +53,14 @@ export function inOrder(tabs: Tab[], ids: string[]): Tab[] {
   const moving = new Set(next.map(t => t.id));
   return tabs.map(t => moving.has(t.id) ? next.shift()! : t);
 }
+
+// The entries of the tab bar in the pieces that are moved as one: a bundle, or an entry alone.
+export function blocks<T extends Entry>(entries: T[], of: Of<T>): T[][] {
+  const out: T[][] = [];
+  entries.forEach((e, i) => { if (i && of(e) && of(e) === of(entries[i - 1])) out[out.length - 1].push(e); else out.push([e]); });
+  return out;
+}
+
+// Only this tab leads the team; without one, none does.
+export const withLeader = (tabs: Tab[], bundleId: string, tabId?: string): Tab[] =>
+  tabs.map(t => t.bundleId === bundleId && !!t.leads !== (t.id === tabId) ? { ...t, leads: t.id === tabId || undefined } : t);

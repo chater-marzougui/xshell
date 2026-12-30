@@ -17,7 +17,7 @@ const tabs = [tab("a", { bundleId: "x" }), tab("b", { bundleId: "x" }), tab("c")
 function bar(more: any = {}, bundle: any = {}) {
   const host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
-  const actions = { create: vi.fn(() => "new"), put: vi.fn(), rename: vi.fn(), recolor: vi.fn(), fold: vi.fn(), remove: vi.fn(), setTeam: vi.fn(), createTeam: vi.fn() };
+  const actions = { create: vi.fn(() => "new"), put: vi.fn(), rename: vi.fn(), recolor: vi.fn(), fold: vi.fn(), remove: vi.fn(), setTeam: vi.fn(), createTeam: vi.fn(), setLeader: vi.fn() };
   const props: any = {
     tabs, entries: tabs.map(t => ({ kind: "tab", id: t.id, tab: t })), bundles: [{ id: "x", name: "acme", color: "#123456", ...bundle }], bundleActions: actions,
     tabStatus: {}, closingTabIds: new Set(), activeTabId: "c", projectIcons: {}, pinnedProjects: [], openSessionIds: new Set(), installedAgents: {}, defaultShell: "pwsh", onSelectTab: vi.fn(), ...more,
@@ -84,4 +84,31 @@ test("a team is marked, and its panel can be hidden and shown", () => {
   const item = menu(chip).find(i => i.textContent === "Show team panel")!;
   click(item);
   expect(actions.setTeam).toHaveBeenCalledWith("x", { hidden: false });
+});
+test("a whole group is dragged by its label, and letting go does not fold it", () => {
+  const { host, chip, actions, props } = bar({ onReorderTabs: vi.fn() });
+  const c = host.querySelectorAll<HTMLElement>(".tab-item")[2];
+  const fire = (type: string, x: number, on: EventTarget = window) => act(() => { on.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: x, clientY: 5, button: 0 })); });
+  document.elementsFromPoint = () => []; document.elementFromPoint = () => c;
+  c.getBoundingClientRect = () => ({ left: 100, top: 0, width: 100, height: 30 }) as DOMRect;
+  fire("pointerdown", 10, chip);
+  fire("pointermove", 180);
+  expect(document.querySelector(".drag-ghost")!.textContent).toBe("acme");
+  expect(c.querySelector(".tab-drop-line-after")).toBeTruthy();
+  fire("pointerup", 180);
+  expect(props.onReorderTabs.mock.calls[0][0].map((t: Tab) => t.id)).toEqual(["c", "a", "b"]);
+  click(chip);
+  expect(actions.fold).not.toHaveBeenCalled();
+});
+test("a Claude chat of a group becomes its orchestrator from the menu, and stops being it", () => {
+  const list = [tab("a", { bundleId: "x", shellMode: "claude", agent: "claude" }), tab("b", { bundleId: "x", shellMode: "claude", agent: "codex" }), tab("c", { shellMode: "claude", agent: "claude" }), tab("d", { bundleId: "x", shellMode: "claude", leads: true })];
+  const { host, actions } = bar({ tabs: list, entries: list.map(t => ({ kind: "tab", id: t.id, tab: t })) });
+  const items = host.querySelectorAll(".tab-item");
+  const find = (el: Element, name: string) => menu(el).find(i => i.textContent === name);
+  expect(find(items[1], "Make orchestrator")).toBeUndefined();
+  expect(find(items[2], "Make orchestrator")).toBeUndefined(); // in no group
+  click(find(items[0], "Make orchestrator")!);
+  expect(actions.setLeader).toHaveBeenCalledWith("x", "a");
+  click(find(items[3], "Stop being orchestrator")!);
+  expect(actions.setLeader).toHaveBeenLastCalledWith("x", undefined);
 });

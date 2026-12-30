@@ -38,6 +38,11 @@ fn answer(text: &str) -> Option<String> {
     last
 }
 
+// What was last asked of it, by the user or for them.
+fn prompt(text: &str) -> Option<String> {
+    lines(text).filter_map(|line| crate::history::message_text(&line)).filter(|(role, text)| role == "user" && !text.trim().is_empty()).last().map(|(_, text)| text)
+}
+
 // What Claude Code waits for: its one tool call without a result.
 fn question(text: &str) -> Option<String> {
     let mut open: Vec<Value> = vec![];
@@ -69,13 +74,27 @@ fn opencode_answer(conn: &rusqlite::Connection, session: &str) -> Option<String>
     None
 }
 
+fn chat_end(agent: &str, session: &str, project: &str) -> Option<String> {
+    match agent {
+        "claude" => end_of(&crate::get_claude_projects_dir()?.join(crate::encode_project_name(project)).join(format!("{session}.jsonl"))),
+        "codex" => end_of(&crate::codex_rollout_files().into_iter().find(|p| p.file_stem().is_some_and(|n| n.to_string_lossy().ends_with(session)))?),
+        _ => None,
+    }
+}
+
+#[tauri::command(async)]
+pub fn last_prompt(agent: String, session_id: String, project_path: String) -> Option<String> {
+    if session_id.is_empty() { return None; }
+    prompt(&chat_end(&agent, &session_id, &project_path)?)
+}
+
 fn read(agent: &str, session: &str, project: &str, waiting: bool) -> Option<String> {
     match agent {
         "claude" => {
-            let text = end_of(&crate::get_claude_projects_dir()?.join(crate::encode_project_name(project)).join(format!("{session}.jsonl")))?;
+            let text = chat_end(agent, session, project)?;
             if waiting { question(&text) } else { answer(&text) }
         }
-        "codex" if !waiting => answer(&end_of(&crate::codex_rollout_files().into_iter().find(|p| p.file_stem().is_some_and(|n| n.to_string_lossy().ends_with(session)))?)?),
+        "codex" if !waiting => answer(&chat_end(agent, session, project)?),
         "opencode" if !waiting => opencode_answer(&crate::opencode_open_db()?, session),
         _ => None, // Cursor and Antigravity store messages in undocumented formats
     }
@@ -115,6 +134,13 @@ mod tests {
         let mut side = said("From a subagent"); side["isSidechain"] = json!(true);
         assert_eq!(answer(&chat(&[user("go"), said("Main."), side])).as_deref(), Some("Main."));
         assert_eq!(answer("{ cut off\nnot json\n"), None);
+    }
+
+    #[test]
+    fn the_last_prompt_is_what_was_typed() {
+        let chat = chat(&[user("first"), said("ok"), user("second"), uses("1", "Bash", json!({"command":"ls"})), result("1"), said("done")]);
+        assert_eq!(prompt(&chat).as_deref(), Some("second"));
+        assert_eq!(prompt("{ cut off\n"), None);
     }
 
     #[test]

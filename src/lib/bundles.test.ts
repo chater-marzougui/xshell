@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { inOrder, bundleAfterMove, bundleOf, gathered, nextColor, COLORS, putIn, used, type Bundle } from "./bundles";
+import { blocks, inOrder, withLeader, bundleAfterMove, bundleOf, gathered, nextColor, COLORS, putIn, used, type Bundle } from "./bundles";
 import type { Tab } from "../types";
 
 const tab = (id: string, over: Partial<Tab> = {}): Tab => ({ id, type: "terminal", title: id, ...over });
@@ -51,4 +51,15 @@ test("tabs take a new order in the places they have, the others stay", () => {
   const tabs = ["a", "x", "b", "c"].map(id => ({ id })) as Tab[];
   expect(inOrder(tabs, ["c", "a", "b"]).map(t => t.id)).toEqual(["c", "x", "a", "b"]);
   expect(inOrder(tabs, ["b", "gone", "a"]).map(t => t.id)).toEqual(["b", "x", "a", "c"]);
+});
+test("a bundle is moved as one piece", () => {
+  const entries = ["a", "b", "c", "d"].map(id => ({ kind: "tab" as const, id, tab: { id } as Tab }));
+  const of = (e: { id: string }) => ({ b: "x", c: "x" } as Record<string, string>)[e.id];
+  expect(blocks(entries, of).map(b => b.map(e => e.id))).toEqual([["a"], ["b", "c"], ["d"]]);
+  expect(blocks([], of)).toEqual([]);
+});
+test("a team has one lead", () => {
+  const tabs = [{ id: "a", bundleId: "x", leads: true }, { id: "b", bundleId: "x" }, { id: "c", bundleId: "y", leads: true }] as Tab[];
+  expect(withLeader(tabs, "x", "b").map(t => !!t.leads)).toEqual([false, true, true]);
+  expect(withLeader(tabs, "x").map(t => !!t.leads)).toEqual([false, false, true]);
 });

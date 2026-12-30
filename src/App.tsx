@@ -55,6 +55,8 @@ import { leaderOf, membersOf } from "./lib/teamWork";
 import { HandoverDialog, type Source } from "./components/team/HandoverDialog";
 import { showFile } from "./lib/openFiles";
 import { folderName } from "./lib/team";
+import { TeamFlow } from "./components/team/TeamFlow";
+import { NO_MESSAGES } from "./lib/teamLog";
 import { TeamPanel } from "./components/team/TeamPanel";
 import { useKeepAwake } from "./hooks/useKeepAwake";
 import { alertText, type TabStatus } from "./lib/tabStatus";
@@ -1043,6 +1045,8 @@ export default function App() {
   // ── Teams ─────────────────────────────────────────────────────────
   const [teamDialog, setTeamDialog] = useState<{ id?: string } | null>(null); // with an id: adds to that team
   const [handoverOf, setHandoverOf] = useState<string | null>(null); // the team whose dialog is open
+  const [flow, setFlow] = useState<string | null>(null); // the team whose messages show in place of the terminal
+  useEffect(() => setFlow(null), [activeTabId, activeLeafByGroup]);
   const teamAt = tabs.find(t => t.id === (groups.some(g => g.id === activeTabId) ? activeLeafByGroup[activeTabId] ?? visibleTabIds[0] : activeTabId));
   const team = bundles.find(b => b.team && !teamAt?.pinned && b.id === teamAt?.bundleId);
   // An agent's tab for a project: starts at once, also when nobody looks at it.
@@ -1394,6 +1398,10 @@ export default function App() {
               <TerminalSlot tabId={tab.id} />
             </div>
           ))}
+          {flow && flow === team?.id && leaderOf(tabs, flow) && (
+            <TeamFlow name={team.name} messages={teamWork.messages[flow] ?? NO_MESSAGES} leader={leaderOf(tabs, flow)!} members={membersOf(tabs, flow, projectIcons).map(m => m.tab)} projectIcons={projectIcons} tabStatus={tabStatus} reporting={reporting}
+              onOpen={id => { setFlow(null); handleSelectTab(id); }} onClose={() => setFlow(null)} />
+          )}
           {/* Group panes — the GroupView also renders slot divs for its leaves. */}
           {groups.map(g => {
             const isActive = g.id === activeTabId;
@@ -1459,7 +1467,7 @@ export default function App() {
       </div>
       {team && !team.team?.hidden && !showSettings && !showHome && (
         <TeamPanel key={team.id} team={team} members={leaderOf(tabs, team.id) ? [leaderOf(tabs, team.id)!, ...membersOf(tabs, team.id, projectIcons).map(m => m.tab)] : membersOf(tabs, team.id, projectIcons).map(m => m.tab)} tabStatus={tabStatus} reporting={reporting} projectIcons={projectIcons} activeTabId={teamAt!.id} leader={leaderOf(tabs, team.id)} teamWork={teamWork}
-          onOpen={handleSelectTab} onRenew={renewChat} onHandover={() => setHandoverOf(team.id)} onEndHandover={done => endHandover(team.id, done)} onNotes={async () => { const leader = leaderOf(tabs, team.id), notes = teamWork.work[team.id]?.notes; return !!leader && !!notes && openNotes(leader, notes); }} onReorder={ids => setTabs(prev => inOrder(prev, ids))} onAdd={() => setTeamDialog({ id: team.id })} onHide={() => bundleActions.setTeam(team.id, { ...team.team, hidden: true })} />
+          onOpen={handleSelectTab} onRenew={renewChat} onHandover={() => setHandoverOf(team.id)} onEndHandover={done => endHandover(team.id, done)} onNotes={async () => { const leader = leaderOf(tabs, team.id), notes = teamWork.work[team.id]?.notes; return !!leader && !!notes && openNotes(leader, notes); }} flowShown={flow === team.id} onFlow={() => setFlow(f => f === team.id ? null : team.id)} onReorder={ids => setTabs(prev => inOrder(prev, ids))} onAdd={() => setTeamDialog({ id: team.id })} onHide={() => bundleActions.setTeam(team.id, { ...team.team, hidden: true })} />
       )}
       </div>
       {handoverOf && leaderOf(tabs, handoverOf) && (

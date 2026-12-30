@@ -5,6 +5,7 @@ interface Options<T> {
   direction: "vertical" | "horizontal";
   itemSelector: string; // e.g. '.ds-item[data-idx]'
   onReorder: (newItems: T[], moved: T) => void;
+  mark?: string; // the attribute with an item's place
   ghost?: string; // the part of the item that moves with the mouse; all of it by default
 }
 
@@ -14,7 +15,7 @@ class Ghost {
   constructor(item: HTMLElement, private tab: boolean, private dx: number, private dy: number) {
     const { width, height } = item.getBoundingClientRect(), { font, color } = getComputedStyle(item);
     this.el = item.cloneNode(true) as HTMLElement;
-    for (const e of [this.el, ...this.el.querySelectorAll("*")]) for (const name of ["id", "data-idx", "data-drag-id"]) e.removeAttribute(name);
+    for (const e of [this.el, ...this.el.querySelectorAll("*")]) for (const name of ["id", "data-idx", "data-block", "data-drag-id"]) e.removeAttribute(name);
     this.el.classList.add("drag-ghost");
     this.el.setAttribute("aria-hidden", "true");
     Object.assign(this.el.style, { width: `${width}px`, height: `${height}px`, font, color });
@@ -29,7 +30,7 @@ class Ghost {
   remove() { this.el.remove(); }
 }
 
-export function useDragReorder<T>({ items, direction, itemSelector, onReorder, ghost }: Options<T>) {
+export function useDragReorder<T>({ items, direction, itemSelector, onReorder, ghost, mark = "data-idx" }: Options<T>) {
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   const [overIdx, setOverIdx] = useState<number | null>(null);
   const stateRef = useRef<{ startIdx: number; startX: number; startY: number; dragging: boolean; item: HTMLElement | null } | null>(null);
@@ -67,7 +68,7 @@ export function useDragReorder<T>({ items, direction, itemSelector, onReorder, g
         const item = (el as HTMLElement).closest(itemSelector);
         if (item) {
           const rect = item.getBoundingClientRect();
-          const idx = parseInt(item.getAttribute("data-idx") || "-1", 10);
+          const idx = parseInt(item.getAttribute(mark) || "-1", 10);
           if (idx >= 0) {
             // Determine insert position: before or after target based on pointer position
             const mid = direction === "vertical" ? rect.top + rect.height / 2 : rect.left + rect.width / 2;
@@ -83,6 +84,12 @@ export function useDragReorder<T>({ items, direction, itemSelector, onReorder, g
 
     const onUp = () => {
       const s = stateRef.current;
+      if (s?.dragging) {
+        // Letting go is no click on what was dragged.
+        const stop = (e: Event) => { e.stopPropagation(); e.preventDefault(); };
+        window.addEventListener("click", stop, { capture: true, once: true });
+        setTimeout(() => window.removeEventListener("click", stop, true), 0);
+      }
       if (s?.dragging && dragIdx !== null && overIdx !== null) {
         let target = overIdx;
         if (target > dragIdx) target -= 1; // account for removal
@@ -109,7 +116,7 @@ export function useDragReorder<T>({ items, direction, itemSelector, onReorder, g
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
     };
-  }, [items, dragIdx, overIdx, onReorder, itemSelector, direction, ghost]);
+  }, [items, dragIdx, overIdx, onReorder, itemSelector, direction, ghost, mark]);
 
   return { dragIdx, overIdx, onPointerDown };
 }

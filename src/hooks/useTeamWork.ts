@@ -6,12 +6,15 @@ import { hasUnsent, isOpen, onTalk, sendPrompt } from "../lib/prompting";
 import type { TabStatus } from "../lib/tabStatus";
 import { memberState, type MemberState } from "../lib/team";
 import { answerRequest, beginHandover, dropped, EMPTY, endHandover, finished, handoverText, hold, introText, leaderOf, leftTeam, membersOf, moved, promptText, reportText, talked, type Member, type Outgoing, type Work } from "../lib/teamWork";
+import { fill, record, renamed, unread, type Message, type Party } from "../lib/teamLog";
 import type { GitStatus, ProjectSettings, Tab } from "../types";
 
 const TICK_MS = 500;
 const SEEN_MS = 5_000; // by then an agent that got a prompt has been seen at work (every 1.5 s), or was done sooner
 const OFF_MS = 5_000; // a tab without a program for so long is not just starting
 const KEY = "team_work";
+const LOG_KEY = "messages";
+const logStore = () => load("team-messages.json", { defaults: {}, autoSave: true });
 const store = () => load("settings.json", { defaults: {}, autoSave: true });
 
 interface Options {
@@ -28,6 +31,7 @@ interface Options {
 
 export interface Held { why: string; now: boolean } // `now`: the user can overrule it
 export interface TeamWork {
+  messages: Record<string, Message[]>; // by team
   work: Record<string, Work>; // by team
   holds: Record<string, Held>; // why a prompt waits, by its id, and the answers for a leader, by team
   heard: number; // goes up when an agent's answer was read
@@ -52,6 +56,8 @@ export function useTeamWork(options: Options): TeamWork {
   const { ready, tabs, bundles, tabStatus, reporting } = options;
   const [work, setWork] = useState<Record<string, Work>>({});
   const [holds, setHolds] = useState<Record<string, Held>>({});
+  const [messages, setMessages] = useState<Record<string, Message[]>>({});
+  const messagesRef = useRef(messages);
   const [heard, setHeard] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const workRef = useRef(work);
@@ -59,6 +65,7 @@ export function useTeamWork(options: Options): TeamWork {
   latest.current = options;
   const turn = useRef(new Set<string>()); // agents in a turn
   const sentAt = useRef(new Map<string, number>()); // prompted, not seen at work yet
+  const asking = useRef(new Map<string, TabStatus | undefined>()); // the last state of each member
   const reading = useRef(new Set<string>()); // their answer is being read
   const offSince = useRef(new Map<string, number>());
   const started = useRef(new Set<string>());
@@ -74,10 +81,25 @@ export function useTeamWork(options: Options): TeamWork {
     store().then(s => s.set(KEY, workRef.current)).catch(() => {});
   }, []);
 
+  const keepMessages = useCallback((next: Record<string, Message[]>) => {
+    messagesRef.current = next;
+    setMessages(next);
+    logStore().then(s => s.set(LOG_KEY, messagesRef.current)).catch(() => {});
+  }, []);
+  const relog = useCallback((team: string, update: (log: Message[]) => Message[]) => {
+    const was = messagesRef.current[team] ?? [], next = update(was);
+    if (next !== was) keepMessages({ ...messagesRef.current, [team]: next });
+  }, [keepMessages]);
+  const say = useCallback((team: string, from: Party, to: Party, name: string, text: string) => relog(team, log => record(log, { at: Date.now(), from, to, name, text })), [relog]);
+
   useEffect(() => {
-    store().then(s => s.get<Record<string, Work>>(KEY)).then(saved => {
+    const work = store().then(s => s.get<Record<string, Work>>(KEY)).then(saved => {
       if (saved && typeof saved === "object") { workRef.current = { ...saved, ...workRef.current }; setWork(workRef.current); }
-    }).catch(() => {}).finally(() => setLoaded(true));
+    }).catch(() => {});
+    const log = logStore().then(s => s.get<Record<string, Message[]>>(LOG_KEY)).then(saved => {
+      if (saved && typeof saved === "object") { messagesRef.current = { ...saved, ...messagesRef.current }; setMessages(messagesRef.current); }
+    }).catch(() => {});
+    Promise.all([work, log]).then(() => setLoaded(true));
   }, []);
 
   const teams = () => latest.current.bundles.flatMap(({ id, name, team }) => {
@@ -92,29 +114,53 @@ export function useTeamWork(options: Options): TeamWork {
   };
   const memberOf = ({ tab, handle }: { tab: Tab; handle: string }): Member => ({ tab, handle, state: stateOf(tab), unsent: hasUnsent(tab.id), unsaved: latest.current.unsaved(tab.id) });
 
+  // What the user typed in a tab, before the answer to it is added.
+  const readTyped = useCallback(async (team: string, party: Party, tab: Tab) => {
+    if (!unread(messagesRef.current[team] ?? [], party)) return;
+    const text = await invoke<string | null>("last_prompt", { agent: tab.agent || "claude", sessionId: tab.sessionId ?? "", projectPath: tab.projectPath ?? "" }).catch(() => null);
+    relog(team, log => fill(log, party, text));
+  }, [relog]);
+  const leaderDone = useCallback((team: string, tab: Tab) => {
+    readTyped(team, "lead", tab).then(() => lastWords(tab, false)).then(said => { if (said?.trim()) say(team, "lead", "you", "", said); });
+  }, [readTyped, say]);
+
   const finish = useCallback((team: string, tab: Tab, handle: string, ended: boolean) => {
     reading.current.add(tab.id);
-    lastWords(tab, false).then(said => change(team, w => finished(w, tab.id, handle, said, ended))).finally(() => { reading.current.delete(tab.id); setHeard(n => n + 1); });
-  }, [change]);
+    readTyped(team, tab.id, tab).then(() => lastWords(tab, false)).then(said => {
+      if (said?.trim()) say(team, tab.id, (workRef.current[team] ?? EMPTY).asked.includes(tab.id) ? "lead" : "you", handle, said);
+      change(team, w => finished(w, tab.id, handle, said, ended));
+    }).finally(() => { reading.current.delete(tab.id); setHeard(n => n + 1); });
+  }, [change, readTyped, say]);
 
   // An agent at work, and at its end.
   useEffect(() => {
     if (!ready || !loaded) return;
     for (const { id, leader, members } of teams()) {
-      if (tabStatus[leader.id] === "working") sentAt.current.delete(leader.id);
+      if (["working", "waiting"].includes(tabStatus[leader.id])) { sentAt.current.delete(leader.id); turn.current.add(leader.id); }
+      else if (turn.current.delete(leader.id)) leaderDone(id, leader);
       for (const { tab, handle } of members) {
         const status = tabStatus[tab.id];
         if (status === "working" || status === "waiting") {
           sentAt.current.delete(tab.id);
           turn.current.add(tab.id);
+          if (status === "waiting" && asking.current.get(tab.id) !== status) lastWords(tab, true).then(asks => { if (asks) say(id, tab.id, "you", handle, asks); });
         } else if (turn.current.delete(tab.id)) {
           finish(id, tab, handle, !reporting.has(tab.id));
         }
+        asking.current.set(tab.id, status);
       }
     }
-  }, [tabStatus, reporting, tabs, bundles, ready, loaded, change, finish]);
+  }, [tabStatus, reporting, tabs, bundles, ready, loaded, change, finish, leaderDone, say]);
 
-  useEffect(() => onTalk(tabId => { for (const t of teams()) if (t.members.some(m => m.tab.id === tabId)) change(t.id, w => talked(w, tabId)); }), [change]);
+  useEffect(() => onTalk((tabId, text) => {
+    for (const t of teams()) {
+      const member = t.members.find(m => m.tab.id === tabId);
+      if (!member && t.leader.id !== tabId) continue;
+      sentAt.current.set(tabId, Date.now());
+      say(t.id, "you", member ? tabId : "lead", member?.handle ?? "", text ?? "");
+      if (member) change(t.id, w => talked(w, tabId));
+    }
+  }), [change, say]);
 
   // An agent that was only asked something changed its project, or the user did.
   useEffect(() => {
@@ -136,7 +182,8 @@ export function useTeamWork(options: Options): TeamWork {
     started.current.add(next);
     coming.current.add(next);
     for (const id of Object.keys(workRef.current)) change(id, w => moved(w, tabId, next));
-  }, [change]);
+    for (const id of Object.keys(messagesRef.current)) relog(id, log => renamed(log, tabId, next));
+  }, [change, relog]);
 
   const deliver = async (team: { id: string; name: string }, item: Outgoing, tab: Tab) => {
     const without = (w: Work) => ({ ...w, out: w.out.filter(o => o.id !== item.id) });
@@ -145,11 +192,13 @@ export function useTeamWork(options: Options): TeamWork {
       if (!next) return;
       started.current.add(next);
       coming.current.add(next);
-      change(team.id, w => moved(item.text ? { ...w, out: w.out.map(o => o.id === item.id ? { ...o, fresh: undefined, ok: true } : o) } : without(w), tab.id, next));
+      change(team.id, w => moved(item.text ? { ...w, out: w.out.map(o => o.id === item.id ? { ...o, fresh: undefined, renewed: true, ok: true } : o) } : without(w), tab.id, next));
+      relog(team.id, log => renamed(log, tab.id, next));
+      if (!item.text) say(team.id, "lead", next, item.name, "New conversation");
       return;
     }
     const result = await sendPrompt(tab.id, promptText(team.name, item.text, !!workRef.current[team.id]?.handover), item.now);
-    if (result === "sent") { sentAt.current.set(tab.id, Date.now()); change(team.id, w => ({ ...without(w), asked: [...w.asked.filter(id => id !== tab.id), tab.id] })); }
+    if (result === "sent") { sentAt.current.set(tab.id, Date.now()); say(team.id, "lead", tab.id, item.name, item.renewed ? `New conversation: ${item.text}` : item.text); change(team.id, w => ({ ...without(w), asked: [...w.asked.filter(id => id !== tab.id), tab.id] })); }
     else if (result === "empty") change(team.id, without);
   };
 
@@ -157,6 +206,8 @@ export function useTeamWork(options: Options): TeamWork {
     const all = teams();
     for (const { id } of latest.current.bundles) known.current.add(id);
     const gone = Object.keys(workRef.current).filter(id => known.current.has(id) && !latest.current.bundles.some(b => b.id === id));
+    const silent = Object.keys(messagesRef.current).filter(id => known.current.has(id) && !latest.current.bundles.some(b => b.id === id));
+    if (silent.length) keepMessages(Object.fromEntries(Object.entries(messagesRef.current).filter(([id]) => !silent.includes(id))));
     if (gone.length) { workRef.current = Object.fromEntries(Object.entries(workRef.current).filter(([id]) => !gone.includes(id))); setWork(workRef.current); store().then(s => s.set(KEY, workRef.current)).catch(() => {}); }
     for (const { id } of latest.current.tabs) coming.current.delete(id);
     for (const t of all) change(t.id, w => leftTeam(w, [...t.members.map(m => m.tab.id), ...coming.current]));
@@ -186,7 +237,8 @@ export function useTeamWork(options: Options): TeamWork {
         if (Date.now() - (sentAt.current.get(tab.id) ?? Infinity) < SEEN_MS || !sentAt.current.has(tab.id)) continue;
         sentAt.current.delete(tab.id);
         const m = members.find(m => m.tab === tab);
-        if (m && latest.current.reporting.has(tab.id)) finish(team.id, tab, m.handle, false);
+        if (!latest.current.reporting.has(tab.id)) continue;
+        if (m) finish(team.id, tab, m.handle, false); else leaderDone(team.id, tab);
       }
       // After a restart nothing happens before the user goes on with the leader.
       const led = stateOf(leader) !== "starting";
@@ -237,7 +289,7 @@ export function useTeamWork(options: Options): TeamWork {
   }, [led]);
 
   return {
-    work, holds, heard,
+    work, holds, heard, messages,
     set: (team, more) => change(team, w => ({ ...w, ...more })),
     release: (team, id) => change(team, w => ({ ...w, out: w.out.map(o => o.id !== id ? o : w.ask && !o.ok ? { ...o, ok: true } : { ...o, ok: true, now: true }) })),
     drop: (team, id) => change(team, w => dropped(w, id)),
@@ -247,9 +299,10 @@ export function useTeamWork(options: Options): TeamWork {
       if (!found) return;
       const before: Record<string, string> = {};
       await Promise.all(found.members.map(async ({ tab: { projectPath: path } }) => { if (path) try { before[path] = await changedFiles(path); } catch { /* not compared */ } }));
+      say(team, "you", "lead", "", `Hand over: ${words.trim() || "take over what exists"}`);
       change(team, w => beginHandover(w, found.name, found.leader.projectPath ?? "", words, before));
     },
-    endHandover: (team, done) => change(team, w => w.handover ? endHandover(w, latest.current.bundles.find(b => b.id === team)?.name ?? "", done) : w),
-    moved: (from, to) => { coming.current.add(to); for (const id of Object.keys(workRef.current)) change(id, w => moved(w, from, to)); },
+    endHandover: (team, done) => { say(team, "you", "lead", "", done ? "Take over" : "Stop the handover"); change(team, w => w.handover ? endHandover(w, latest.current.bundles.find(b => b.id === team)?.name ?? "", done) : w); },
+    moved: (from, to) => { coming.current.add(to); for (const id of Object.keys(workRef.current)) change(id, w => moved(w, from, to)); for (const id of Object.keys(messagesRef.current)) relog(id, log => renamed(log, from, to)); },
   };
 }

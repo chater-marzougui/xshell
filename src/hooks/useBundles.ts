@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { load } from "@tauri-apps/plugin-store";
-import { colorAfter, nextColor, putIn, used, type Bundle } from "../lib/bundles";
+import { colorAfter, nextColor, putIn, used, withLeader, type Bundle } from "../lib/bundles";
 import type { Tab } from "../types";
 
 const store = () => load("settings.json", { defaults: {}, autoSave: true });
@@ -13,6 +13,7 @@ export interface BundleActions {
   fold: (id: string) => void; // or unfold
   remove: (id: string) => void; // its tabs stay
   setTeam: (id: string, team: Bundle["team"]) => void; // undefined: a plain bundle again
+  setLeader: (id: string, tabId: string | undefined) => void; // makes it a team if it is none
   createTeam: (name: string, change: (tabs: Tab[], id: string) => Tab[]) => void;
 }
 
@@ -39,6 +40,10 @@ export function useBundles(tabs: Tab[], setTabs: (update: (prev: Tab[]) => Tab[]
       rename: (id, name) => change(id, () => ({ name })),
       recolor: id => change(id, b => ({ color: colorAfter(b.color) })),
       fold: id => change(id, b => ({ folded: !b.folded })),
+      setLeader: (id, tabId) => {
+        if (tabId) change(id, b => ({ team: b.team ?? {} }));
+        setTabs(prev => withLeader(prev, id, tabId));
+      },
       setTeam: (id, team) => change(id, () => ({ team })),
       createTeam: (name, update) => {
         const id = crypto.randomUUID();

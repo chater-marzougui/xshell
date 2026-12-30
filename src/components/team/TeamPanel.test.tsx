@@ -7,7 +7,7 @@ import type { Tab } from "../../types";
 const words = vi.hoisted(() => ({ said: "All **14** tests pass." as string | null }));
 const invoke = vi.hoisted(() => vi.fn(async (cmd: string): Promise<any> => cmd === "last_words" ? words.said : null));
 const p = vi.hoisted(() => ({ sendPrompt: vi.fn(async (): Promise<string> => "sent"), hasUnsent: vi.fn(() => false), interrupt: vi.fn(), userTalked: vi.fn(), listeners: new Set<(id: string) => void>(), onTalk: (l: any) => { p.listeners.add(l); return () => p.listeners.delete(l); } }));
-const teamWork = { work: {} as any, holds: {} as any, heard: 0, set: vi.fn(), release: vi.fn(), drop: vi.fn(), report: vi.fn(), moved: vi.fn(), handover: vi.fn(), endHandover: vi.fn() };
+const teamWork = { messages: {} as any, work: {} as any, holds: {} as any, heard: 0, set: vi.fn(), release: vi.fn(), drop: vi.fn(), report: vi.fn(), moved: vi.fn(), handover: vi.fn(), endHandover: vi.fn() };
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("@tauri-apps/plugin-store", () => ({ load: vi.fn(() => Promise.resolve({ set: vi.fn(), get: vi.fn() })) }));
 vi.mock("../../lib/prompting", () => p);
@@ -99,7 +99,7 @@ test("the last words are read again when the agent is done", async () => {
 test("the user's own message is known as theirs", async () => {
   const [mind] = await show();
   await write(mind, "fix it"); await enter(mind);
-  expect(p.userTalked).toHaveBeenCalledWith("mind");
+  expect(p.userTalked).toHaveBeenCalledWith("mind", "fix it");
 });
 test("without an orchestrator there is nothing about its prompts", async () => {
   await show();
@@ -201,4 +201,12 @@ test("agents are put in another order by dragging, the orchestrator and older ch
   await fire("pointerdown", 20, rows[1].querySelector(".team-last")!); // selecting text is no drag
   await fire("pointermove", 190);
   expect(document.querySelector(".drag-ghost")).toBeNull();
+});
+test("the picture of the messages is there with an orchestrator only", async () => {
+  await show();
+  expect(host.querySelector(".flow-small")).toBeNull();
+  const lead = tab("lead", { leads: true }), onFlow = vi.fn();
+  await show({ leader: lead, members: [lead, tab("mind")], onFlow });
+  await click(host.querySelector(".flow-small")!);
+  expect(onFlow).toHaveBeenCalled();
 });

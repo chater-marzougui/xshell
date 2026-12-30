@@ -4,16 +4,17 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Tab } from "../types";
 
-const io = vi.hoisted(() => ({ requests: [] as any[], answers: [] as any[], said: "Done" as string | null, busy: false, saved: undefined as any, slow: 0, files: {} as Record<string, any[]> }));
+const io = vi.hoisted(() => ({ requests: [] as any[], answers: [] as any[], said: "Done" as string | null, busy: false, saved: undefined as any, slow: 0, files: {} as Record<string, any[]>, typed: null as string | null }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: async (cmd: string, a: any) => {
   if (cmd === "take_team_requests") return io.requests.splice(0);
   if (cmd === "answer_team_request") { io.answers.push(a); return; }
   if (cmd === "last_words") { if (io.slow) await new Promise(r => setTimeout(r, io.slow)); return io.said; }
   if (cmd === "get_git_status") return { ahead: 0, files: io.files[a.cwd] ?? [] };
+  if (cmd === "last_prompt") return io.typed;
   if (cmd === "terminal_is_busy") return io.busy;
 } }));
-vi.mock("@tauri-apps/plugin-store", () => ({ load: async () => ({ get: async () => io.saved, set: async (_: string, v: any) => { io.saved = v; } }) }));
-const p = vi.hoisted(() => ({ open: new Set<string>(), unsent: new Set<string>(), sent: [] as [string, string][], talk: (_: string) => {} }));
+vi.mock("@tauri-apps/plugin-store", () => ({ load: async () => ({ get: async (k: string) => io.saved?.[k], set: async (k: string, v: any) => { io.saved = { ...io.saved, [k]: v }; } }) }));
+const p = vi.hoisted(() => ({ open: new Set<string>(), unsent: new Set<string>(), sent: [] as [string, string][], talk: (_: string, _text?: string) => {} }));
 vi.mock("../lib/prompting", () => ({
   isOpen: (id: string) => p.open.has(id), hasUnsent: (id: string) => p.unsent.has(id),
   sendPrompt: async (id: string, text: string, anyway = false) => { if (p.unsent.has(id) && !anyway) return "unsent"; p.sent.push([id, text]); return "sent"; },
@@ -36,7 +37,7 @@ const later = async (ms = 600) => { await act(async () => { await vi.advanceTime
 const ask = async (command: string, agent = "", text = "", from = "lead") => { io.requests.push({ tab: from, id: "r", command, agent, text }); await later(); return io.answers[io.answers.length - 1]; };
 const ready = new Set(["lead", "shop", "site", "shop+"]);
 beforeEach(async () => {
-  vi.useFakeTimers(); Object.assign(io, { requests: [], answers: [], said: "Done", busy: false, saved: undefined, slow: 0, files: {} });
+  vi.useFakeTimers(); Object.assign(io, { requests: [], answers: [], said: "Done", busy: false, saved: undefined, slow: 0, files: {}, typed: null });
   p.open = new Set(["lead", "shop", "site"]); p.unsent.clear(); p.sent = []; replace.mockClear();
   state = { tabs: [tab("lead", { leads: true }), tab("shop"), tab("site")], tabStatus: {}, reporting: ready };
   root = createRoot(document.createElement("div"));
@@ -188,4 +189,32 @@ test("a leader in a new chat hears about the notes, and about a handover that is
   await show({ tabs: [tab("lead", { leads: true, sessionId: "next" }), tab("shop")] }); await later();
   expect(p.sent).toHaveLength(1);
   expect(last()[1]).toMatch(/xshell-team help.*team-notes-acme.*<user>/s);
+});
+const flow = () => (got.messages.x ?? []).map(m => `${m.from}>${m.to}: ${m.text}`);
+test("who said what to whom is kept", async () => {
+  await settled();
+  const start = flow().length;
+  await ask("send", "shop", "fix it");
+  io.said = "Wants to use Bash: ls"; await show({ tabStatus: { shop: "waiting" } }); await later();
+  io.said = "Fixed";
+  await show({ tabStatus: { shop: "working" } }); await show({ tabStatus: {} }); await later(); await later();
+  expect(flow().slice(start, start + 3)).toEqual(["lead>shop: fix it", "shop>you: Wants to use Bash: ls", "shop>lead: Fixed"]);
+});
+test("what the user writes is there too, also when typed in a tab", async () => {
+  await settled(); await later(6000);
+  const start = flow().length;
+  act(() => p.talk("shop", "from the panel"));
+  io.said = "One"; await show({ tabStatus: { shop: "working" } }); await show({ tabStatus: {} }); await later();
+  act(() => p.talk("lead"));
+  expect(flow()[flow().length - 1]).toBe("you>lead: ");
+  io.said = "Two"; io.typed = "typed there"; await show({ tabStatus: { lead: "working" } }); await show({ tabStatus: {} }); await later();
+  expect(flow().slice(start)).toEqual(["you>shop: from the panel", "shop>you: One", "you>lead: typed there", "lead>you: Two"]);
+});
+test("messages survive a restart, and go with their team", async () => {
+  await settled(); await ask("send", "shop", "a"); await later();
+  act(() => root.unmount()); root = createRoot(document.createElement("div"));
+  await show(); await later();
+  expect(flow()).toContain("lead>shop: a");
+  await show({ bundles: [{ id: "y", name: "other", color: "", team: {} }], tabs: [tab("z", { bundleId: "y", leads: true })] }); await later();
+  expect(got.messages.x).toBeUndefined();
 });
