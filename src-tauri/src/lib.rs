@@ -2017,8 +2017,9 @@ fn spawn_terminal(app: tauri::AppHandle, state: State<'_, AppState>, id: String,
                 }
             }
         }
-        // Reopened to be asked what it knows: Claude Code changes nothing in plan mode.
+        // Reopened to be asked what it knows: Claude Code and opencode change nothing in plan mode.
         if ask_only == Some(true) && agent_bin == "claude" { v.extend(["--permission-mode".into(), "plan".into()]); }
+        if ask_only == Some(true) && agent_bin == "opencode" { v.extend(["--agent".into(), "plan".into()]); }
         // Last: it takes all arguments that follow.
         if leads == Some(true) && agent_bin == "claude" { v.extend(team::ALLOWED.map(String::from)); }
         v

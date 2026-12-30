@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { AgentId } from "../../agents";
-import { cantJoin, choices, firstChoice, type Choices } from "../../lib/team";
+import { canLead, cantJoin, choices, firstChoice, type Choices } from "../../lib/team";
 import type { ProjectInfo, ProjectSettings, SessionInfo, Tab } from "../../types";
 import { TabProjectIcon } from "../TabBar";
 import "../../styles/team.css";
@@ -39,10 +39,9 @@ export function TeamDialog({ projects, projectIcons, tabs, agents, defaultAgent,
     if (!sessions[path]) invoke<SessionInfo[]>("get_sessions", { encodedName: path.replace(/[^a-zA-Z0-9]/g, "-") }).then(found => setSessions(prev => ({ ...prev, [path]: found }))).catch(() => {});
   };
   const toggle = (path: string) => { setPicked(({ [path]: was, ...rest }) => was === undefined ? { ...rest, [path]: "" } : rest); read(path); };
-  // Only Claude Code can lead for now.
-  const canLead = agents.includes("claude") && !team?.led;
-  const leadList = choices(lead.path, tabs.filter(t => (t.agent || "claude") === "claude"), (sessions[lead.path] ?? []).filter(s => (s.agent ?? "claude") === "claude"), ["claude"]);
-  const leadChoice = lead.choice || "new:claude";
+  const leads = agents.filter(canLead), offered = leads.length > 0 && !team?.led;
+  const leadList = choices(lead.path, tabs.filter(t => canLead(t.agent)), (sessions[lead.path] ?? []).filter(s => canLead(s.agent as AgentId | undefined)), leads);
+  const leadChoice = lead.choice || (leadList.fresh.find(f => f.value === `new:${defaultAgent}`) ?? leadList.fresh[0])?.value || "";
   const shownName = (p: ProjectInfo) => projectIcons[p.path.toLowerCase()]?.customName || p.name;
   const pick = (project: ProjectInfo, choice: string): Picked => ({ project, choice, session: sessions[project.path]?.find(s => choice === `past:${s.id}`) });
   const chosen = projects.filter(p => picked[p.path] !== undefined);
@@ -60,7 +59,7 @@ export function TeamDialog({ projects, projectIcons, tabs, agents, defaultAgent,
         <div className="settings-header">{team ? `Add projects to ${team.name}` : "New team"}</div>
         <div className="settings-body">
           {!team && <label className="team-name">Name <input type="text" autoFocus value={name} maxLength={40} onFocus={e => e.target.select()} onChange={e => setName(e.target.value)} /></label>}
-          {canLead && (
+          {offered && (
             <div className="team-lead">
               <label>Orchestrator <select aria-label="Orchestrator's project" value={lead.path} onChange={e => { const path = e.target.value; setLead({ path, choice: "" }); if (path) read(path); }}>
                 <option value="">None: you hand out the work</option>

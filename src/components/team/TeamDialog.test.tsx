@@ -65,7 +65,7 @@ test("an orchestrator is chosen with its project and chat, which is then no memb
   await click(create());
   expect(onDone).toHaveBeenCalledWith("My team", [expect.objectContaining({ choice: "new:claude" })], expect.objectContaining({ choice: "open:t1", project: expect.objectContaining({ name: "car" }) }));
 });
-test("a team gets an orchestrator later, but only one, and only Claude Code can be it", async () => {
+test("a team gets an orchestrator later, but only one, and only some agents can be it", async () => {
   await show({ team: { name: "acme", paths: [], led: false } });
   await choose("Orchestrator's project", "C:\\p\\mind");
   await click(create());
@@ -74,4 +74,7 @@ test("a team gets an orchestrator later, but only one, and only Claude Code can 
   expect(host.querySelector(".team-lead")).toBeNull();
   await show({ team: undefined, agents: ["codex"] });
   expect(host.querySelector(".team-lead")).toBeNull();
+  await show({ team: undefined, agents: ["codex", "opencode"] });
+  await choose("Orchestrator's project", "C:\\p\\mind");
+  expect([...host.querySelector<HTMLSelectElement>("select[aria-label=\"Orchestrator's chat\"]")!.options].map(o => o.textContent)).toEqual(["New chat with opencode", "Sprint work"]);
 });

@@ -19,6 +19,7 @@ import { iconColor, lineColors } from "../lib/projectColor";
 import { groupStatus, type TabStatus } from "../lib/tabStatus";
 import { WorkingSprite } from "./WorkingSprite";
 import { tabLabels } from "../lib/tabNames";
+import { canLead } from "../lib/team";
 import { blocks, bundleAfterMove, bundleOf, putIn, type Bundle } from "../lib/bundles";
 import type { BundleActions } from "../hooks/useBundles";
 import { useTabShortcuts } from "../hooks/useTabShortcuts";
@@ -347,7 +348,7 @@ export function TabBar({ onPinTab, onRenameTab, leftovers, tabStatus, tabs, entr
     return [
       ["New tab group", () => startRename(bundleActions.create(id))],
       ...bundles.filter(b => b.id !== now).map(b => [`Add to ${b.name}`, () => bundleActions.put(id, b.id)] as [string, () => void]),
-      !!now && !!tab && tab.shellMode !== "raw" && (tab.agent || "claude") === "claude" && [tab.leads ? "Stop being orchestrator" : "Make orchestrator", () => bundleActions.setLeader(now, tab.leads ? undefined : tab.id)],
+      !!now && !!tab && tab.shellMode !== "raw" && canLead(tab.agent) && [tab.leads ? "Stop being orchestrator" : "Make orchestrator", () => bundleActions.setLeader(now, tab.leads ? undefined : tab.id)],
       !!now && ["Remove from group", () => bundleActions.put(id, undefined)],
     ];
   };

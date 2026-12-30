@@ -12,6 +12,10 @@ export function cantJoin(path: string): string | null {
   return /^data$/i.test(name) ? "Data, can't be added" : null;
 }
 
+// Agents that can lead: they run commands in their own tab, so xshell knows who asks. Codex runs
+// them in a service all its tabs share.
+export const canLead = (agent: AgentId | undefined) => (agent ?? "claude") === "claude" || agent === "opencode";
+
 export interface Choice { value: string; label: string } // "open:<tab>", "past:<chat>" or "new:<agent>"
 export interface Choices { open: Choice[]; past: Choice[]; fresh: Choice[] }
 const PAST = 15;

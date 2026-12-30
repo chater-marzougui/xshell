@@ -14,9 +14,9 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: async (cmd: string, a: any) => 
   if (cmd === "terminal_is_busy") return io.busy;
 } }));
 vi.mock("@tauri-apps/plugin-store", () => ({ load: async () => ({ get: async (k: string) => io.saved?.[k], set: async (k: string, v: any) => { io.saved = { ...io.saved, [k]: v }; } }) }));
-const p = vi.hoisted(() => ({ open: new Set<string>(), unsent: new Set<string>(), sent: [] as [string, string][], talk: (_: string, _text?: string) => {} }));
+const p = vi.hoisted(() => ({ open: new Set<string>(), unsent: new Set<string>(), deaf: new Set<string>(), sent: [] as [string, string][], talk: (_: string, _text?: string) => {} }));
 vi.mock("../lib/prompting", () => ({
-  isOpen: (id: string) => p.open.has(id), hasUnsent: (id: string) => p.unsent.has(id),
+  isOpen: (id: string) => p.open.has(id), acceptsText: (id: string) => !p.deaf.has(id), hasUnsent: (id: string) => p.unsent.has(id),
   sendPrompt: async (id: string, text: string, anyway = false) => { if (p.unsent.has(id) && !anyway) return "unsent"; p.sent.push([id, text]); return "sent"; },
   onTalk: (l: any) => { p.talk = l; return () => {}; },
 }));
@@ -217,4 +217,20 @@ test("messages survive a restart, and go with their team", async () => {
   expect(flow()).toContain("lead>shop: a");
   await show({ bundles: [{ id: "y", name: "other", color: "", team: {} }], tabs: [tab("z", { bundleId: "y", leads: true })] }); await later();
   expect(got.messages.x).toBeUndefined();
+});
+test("a leader without a chat yet is introduced once, not again when it gets one", async () => {
+  const oc = (sessionId?: string) => tab("oc", { leads: true, agent: "opencode", sessionId });
+  await show({ tabs: [oc(), tab("shop")], reporting: new Set(["oc", "shop"]) }); p.sent = []; await later();
+  expect(p.sent.map(s => s[0])).toEqual(["oc"]);
+  await show({ tabStatus: { oc: "working" } }); await show({ tabStatus: {}, tabs: [oc("ses_1"), tab("shop")] }); await later(); await later(9000);
+  expect(p.sent).toHaveLength(1);
+  await show({ tabs: [oc("ses_2"), tab("shop")] }); await later();
+  expect(p.sent).toHaveLength(2);
+});
+test("nothing is typed into opencode before its screen listens", async () => {
+  p.deaf.add("oc");
+  await show({ tabs: [tab("oc", { leads: true, agent: "opencode", sessionId: undefined }), tab("shop")], reporting: new Set(["oc", "shop"]) }); p.sent = []; await later(3000);
+  expect(p.sent).toEqual([]);
+  p.deaf.clear(); await later();
+  expect(p.sent).toHaveLength(1);
 });

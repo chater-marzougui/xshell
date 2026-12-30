@@ -41,6 +41,6 @@ export function onAttention(term: Terminal, callback: () => void): void {
   term.onBell(callback);
   // OSC 9;<number> is ConEmu's namespace (progress, cwd, ...), not a notification.
   term.parser.registerOscHandler(9, data => { if (!/^\d+(;|$)/.test(data)) callback(); return true; });
-  term.parser.registerOscHandler(99, () => { callback(); return true; });
+  term.parser.registerOscHandler(99, data => { if (!/(^|:)p=(\?|close|alive)(:|$)/.test(data.split(";", 1)[0])) callback(); return true; });
   term.parser.registerOscHandler(777, data => { if (data.startsWith("notify")) callback(); return true; });
 }

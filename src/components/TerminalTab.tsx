@@ -641,6 +641,7 @@ export function TerminalTab({ tab, background, isActive, gitLazyPolling, gitChan
         if (!disposed) stopReceiving = receive(id, {
           write: data => { if (data === "\r") unsent.typed(data); invoke("write_terminal", { id, data }).catch(() => {}); },
           unsent: () => unsent.any, pasteMarks: () => term.modes.bracketedPasteMode,
+          drawn: () => { const { active } = term.buffer; return Array.from({ length: term.rows }, (_, i) => active.getLine(active.baseY + i)).some(l => l?.translateToString(true).trim()); },
         });
         // Post-spawn nudge for ink-based TUIs (claude code). Some Ink renderers ignore the
         // very first SIGWINCH if it arrives mid-bootstrap; a delayed re-fit + forced PTY

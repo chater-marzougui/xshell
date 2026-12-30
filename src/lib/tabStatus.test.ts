@@ -16,6 +16,12 @@ describe("following the live session", () => {
     const tabs = [tab()];
     expect(followLiveSessions(tabs, live({ session_id: "s1", project_path: "c:\\P" }))).toBe(tabs);
   });
+  test("an opencode tab is linked to its chat once it has one, and stays in its folder", () => {
+    const [linked] = followLiveSessions([tab({ agent: "opencode", sessionId: undefined })], live({ name: null, project_path: "C:\\other" }));
+    expect(linked).toMatchObject({ sessionId: "s2", projectPath: "C:\\p" });
+    const tabs = [tab({ agent: "opencode" })];
+    expect(followLiveSessions(tabs, live({ session_id: "" }))).toBe(tabs);
+  });
   test("raw shells and other agents are never relinked", () => {
     const tabs = [tab({ shellMode: "raw", agent: undefined }), tab({ id: "t2", agent: "codex" })];
     expect(followLiveSessions(tabs, { ...live(), t2: live().t1 })).toBe(tabs);

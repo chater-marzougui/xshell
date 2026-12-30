@@ -33,6 +33,9 @@ describe("attention signals", () => {
   test.each([["bell", "\x07"], ["OSC 9", "\x1b]9;Approval requested\x07"], ["OSC 777", "\x1b]777;notify;t;b\x07"], ["OSC 99", "\x1b]99;;hi\x1b\\"]])("%s", async (_n, seq) => {
     expect(await count(seq)).toBe(1);
   });
+  test("a program that asks what notifications the terminal knows, or closes one, is not attention", async () => {
+    expect(await count("\x1b]99;i=opentui-notifications:p=?;\x1b\\\x1b]99;i=1:p=close;\x1b\\")).toBe(0);
+  });
   test("progress (OSC 9;4) and cwd (OSC 9;9) reports are not attention", async () => {
     expect(await count("\x1b]9;4;1;50\x07\x1b]9;9;C:\\\x07")).toBe(0);
   });

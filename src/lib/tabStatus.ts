@@ -24,15 +24,16 @@ export function nextStatus(prev: TabStatus | undefined, live: string | null | un
 
 const samePath = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-// Point Claude tabs at the session their process is really in: /clear and /resume switch
+// Point Claude and opencode tabs at the session their process is really in: /clear and /resume switch
 // sessions, /cd moves one to another folder. Returns `tabs` itself when nothing changed.
 export function followLiveSessions(tabs: Tab[], live: Record<string, LiveAgent>): Tab[] {
   let changed = false;
   const next = tabs.map(tab => {
     const agent = live[tab.id];
-    if (!agent || tab.shellMode === "raw" || (tab.agent || "claude") !== "claude") return tab;
+    const claude = (tab.agent || "claude") === "claude";
+    if (!agent?.session_id || tab.shellMode === "raw" || !(claude || tab.agent === "opencode")) return tab;
     const switched = agent.session_id !== tab.sessionId;
-    const moved = !!agent.project_path && !samePath(agent.project_path, tab.projectPath || "");
+    const moved = claude && !!agent.project_path && !samePath(agent.project_path, tab.projectPath || "");
     if (!switched && !moved) return tab;
     changed = true;
     return {

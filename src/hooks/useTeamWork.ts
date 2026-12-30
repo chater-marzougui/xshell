@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { load } from "@tauri-apps/plugin-store";
 import type { Bundle } from "../lib/bundles";
-import { hasUnsent, isOpen, onTalk, sendPrompt } from "../lib/prompting";
+import { acceptsText, hasUnsent, isOpen, onTalk, sendPrompt } from "../lib/prompting";
 import type { TabStatus } from "../lib/tabStatus";
 import { memberState, type MemberState } from "../lib/team";
 import { answerRequest, beginHandover, dropped, EMPTY, endHandover, finished, handoverText, hold, introText, leaderOf, leftTeam, membersOf, moved, promptText, reportText, talked, type Member, type Outgoing, type Work } from "../lib/teamWork";
@@ -109,6 +109,7 @@ export function useTeamWork(options: Options): TeamWork {
   const lastWords = (tab: Tab, waiting: boolean) =>
     invoke<string | null>("last_words", { agent: tab.agent || "claude", sessionId: tab.sessionId ?? "", projectPath: tab.projectPath ?? "", waiting }).catch(() => null);
   const stateOf = (tab: Tab): MemberState => {
+    if (tab.agent === "opencode" && !acceptsText(tab.id)) return "starting";
     const state = memberState(tab, latest.current.tabStatus[tab.id], latest.current.reporting.has(tab.id));
     return (state === "ready" || state === "done") && (sentAt.current.has(tab.id) || reading.current.has(tab.id)) ? "working" : state;
   };
@@ -257,8 +258,11 @@ export function useTeamWork(options: Options): TeamWork {
         } else offSince.current.delete(m.tab.id);
       }
 
+      // opencode has no chat before the first message.
+      const before = `tab:${leader.id}`, chat = leader.sessionId ?? before;
+      if (leader.sessionId && workRef.current[team.id]?.introduced === before) change(team.id, w => ({ ...w, introduced: chat }));
       const { introduced, reports, paused, handover, notes } = workRef.current[team.id] ?? EMPTY;
-      const intro = introduced !== leader.sessionId, answers = reports.some(r => r.kind !== "note");
+      const intro = introduced !== chat, answers = reports.some(r => r.kind !== "note");
       if (!intro && !answers) continue;
       const state = stateOf(leader), forced = now.current.has(team.id);
       const held = state === "starting" ? "it is not running" : state === "waiting" ? "it asks you something" : forced ? null
@@ -269,7 +273,7 @@ export function useTeamWork(options: Options): TeamWork {
       const text = [...(intro ? [introText(team.name, notes)] : []), ...(intro && handover && !reports.some(r => r.kind === "order") ? [handoverText(team.name, handover, notes!)] : []), ...(answers ? [reportText(team.name, [...reports, ...waiting])] : [])].join("\n\n");
       if (await sendPrompt(leader.id, text, forced) !== "sent") continue;
       sentAt.current.set(leader.id, Date.now());
-      change(team.id, w => ({ ...w, introduced: leader.sessionId, reports: answers ? w.reports.filter(r => !reports.includes(r)) : w.reports }));
+      change(team.id, w => ({ ...w, introduced: chat, reports: answers ? w.reports.filter(r => !reports.includes(r)) : w.reports }));
     }
     setHolds(was => JSON.stringify(was) === JSON.stringify(why) ? was : why);
   };

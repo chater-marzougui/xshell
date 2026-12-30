@@ -1,7 +1,7 @@
 // Typing a prompt into an agent's tab for the user.
 import { invoke } from "@tauri-apps/api/core";
 
-interface Receiver { write: (data: string) => void; unsent: () => boolean; pasteMarks: () => boolean }
+interface Receiver { write: (data: string) => void; unsent: () => boolean; pasteMarks: () => boolean; drawn: () => boolean }
 export type Sent = "sent" | "unsent" | "closed" | "empty";
 
 const receivers = new Map<string, Receiver>();
@@ -15,6 +15,16 @@ export function receive(tabId: string, receiver: Receiver): () => void {
 }
 
 export const isOpen = (tabId: string) => receivers.has(tabId);
+// opencode is there seconds before its input field is; until then its screen is empty.
+const LISTENS_MS = 1000;
+const listening = new WeakMap<Receiver, number>();
+export function acceptsText(tabId: string): boolean {
+  const receiver = receivers.get(tabId);
+  if (!receiver) return false;
+  if (!receiver.pasteMarks() || !receiver.drawn()) { listening.delete(receiver); return false; }
+  if (!listening.has(receiver)) listening.set(receiver, Date.now());
+  return Date.now() - listening.get(receiver)! >= LISTENS_MS;
+}
 export const hasUnsent = (tabId: string) => !!receivers.get(tabId)?.unsent();
 export const interrupt = (tabId: string) => receivers.get(tabId)?.write("\x1b");
 
