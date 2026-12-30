@@ -22,6 +22,7 @@ mod history;
 mod hunks;
 mod leftovers;
 mod live;
+mod model_limits;
 mod look;
 mod last_words;
 mod team;
@@ -2843,19 +2844,10 @@ fn opencode_open_db() -> Option<rusqlite::Connection> {
 // Context window per "providerID/modelID" from ~/.cache/opencode/models.json (opencode's
 // snapshot of the models.dev catalog). A model missing from the cache leaves the limit at 0,
 // which hides the context bar — better than guessing a wrong budget.
-fn opencode_context_limits() -> HashMap<String, u64> {
-    let mut map = HashMap::new();
-    let Some(home) = dirs::home_dir() else { return map };
-    let Ok(content) = fs::read_to_string(home.join(".cache").join("opencode").join("models.json")) else { return map };
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) else { return map };
-    for (pid, provider) in json.as_object().into_iter().flatten() {
-        for (mid, model) in provider.get("models").and_then(|m| m.as_object()).into_iter().flatten() {
-            if let Some(ctx) = model.get("limit").and_then(|l| l.get("context")).and_then(|v| v.as_u64()) {
-                map.insert(format!("{}/{}", pid, mid), ctx);
-            }
-        }
-    }
-    map
+fn opencode_context_limits() -> model_limits::Limits {
+    static CATALOG: OnceLock<model_limits::Catalog> = OnceLock::new();
+    let Some(home) = dirs::home_dir() else { return Default::default() };
+    CATALOG.get_or_init(Default::default).limits(&home.join(".cache").join("opencode").join("models.json"))
 }
 
 fn parse_opencode_sessions() -> Vec<SessionInfo> {
