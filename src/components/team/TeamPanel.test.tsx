@@ -21,7 +21,7 @@ afterEach(() => { act(() => root.unmount()); document.body.innerHTML = ""; });
 const tab = (id: string, over: Partial<Tab> = {}): Tab => ({ id, type: "terminal", title: id, sessionId: `s-${id}`, projectPath: `C:\\p\\${id}`, projectName: id, agent: "claude", bundleId: "x", ...over });
 const on = { open: vi.fn(), renew: vi.fn(), add: vi.fn(), hide: vi.fn(), handover: vi.fn(), notes: vi.fn(async () => false), end: vi.fn() };
 const show = async (more: any = {}) => {
-  await act(async () => { root.render(<TeamPanel teamWork={teamWork} team={{ id: "x", name: "acme", color: "#123456", team: {} }} members={[tab("mind"), tab("car")]} tabStatus={{ car: "waiting" }} reporting={new Set(["mind", "car"])} projectIcons={{}} activeTabId="mind" onOpen={on.open} onRenew={on.renew} onAdd={on.add} onHide={on.hide} onHandover={on.handover} onNotes={on.notes} onEndHandover={on.end} {...more} />); });
+  await act(async () => { root.render(<TeamPanel teamWork={teamWork} team={{ id: "x", name: "acme", color: "#123456", team: {} }} members={[tab("mind"), tab("car")]} tabStatus={{ car: "waiting" }} reporting={new Set(["mind", "car"])} projectIcons={{}} activeTabId="mind" onOpen={on.open} onRenew={on.renew} onAdd={on.add} onHide={on.hide} onHandover={on.handover} onNotes={on.notes} onEndHandover={on.end} onReorder={() => {}} {...more} />); });
   return [...host.querySelectorAll<HTMLElement>(".team-member")];
 };
 const button = (el: Element, name: string) => [...el.querySelectorAll("button")].find(b => b.textContent === name);
@@ -185,4 +185,20 @@ test("a chat that is only asked keeps its conversation", async () => {
   const [mind] = await show({ members: [tab("mind", { source: { team: "x", close: true } })] });
   expect(mind.textContent).toContain("Only asked");
   expect(button(mind, "New conversation")).toBeUndefined();
+});
+test("agents are put in another order by dragging, the orchestrator and older chats stay", async () => {
+  const lead = tab("lead", { leads: true }), onReorder = vi.fn();
+  const rows = await show({ leader: lead, members: [lead, tab("a"), tab("b"), tab("old", { source: { team: "x", close: true } })], onReorder });
+  expect(rows.map(r => r.dataset.idx)).toEqual([undefined, "0", "1", undefined]);
+  const fire = (type: string, y: number, on: EventTarget = window) => act(async () => { on.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: 5, clientY: y, button: 0 })); });
+  document.elementFromPoint = () => rows[2]; document.elementsFromPoint = () => [];
+  rows[2].getBoundingClientRect = () => ({ left: 0, top: 100, width: 300, height: 100 }) as DOMRect;
+  await fire("pointerdown", 20, rows[1].querySelector(".team-top")!);
+  await fire("pointermove", 190);
+  expect(rows[2].querySelector(".team-drop-after")).toBeTruthy();
+  await fire("pointerup", 190);
+  expect(onReorder).toHaveBeenCalledWith(["b", "a"]);
+  await fire("pointerdown", 20, rows[1].querySelector(".team-last")!); // selecting text is no drag
+  await fire("pointermove", 190);
+  expect(document.querySelector(".drag-ghost")).toBeNull();
 });

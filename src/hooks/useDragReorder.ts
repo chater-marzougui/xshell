@@ -5,16 +5,40 @@ interface Options<T> {
   direction: "vertical" | "horizontal";
   itemSelector: string; // e.g. '.ds-item[data-idx]'
   onReorder: (newItems: T[], moved: T) => void;
+  ghost?: string; // the part of the item that moves with the mouse; all of it by default
 }
 
-export function useDragReorder<T>({ items, direction, itemSelector, onReorder }: Options<T>) {
+// A copy of the dragged item under the mouse. It is moved directly, without a render per step.
+class Ghost {
+  private el: HTMLElement;
+  constructor(item: HTMLElement, private tab: boolean, private dx: number, private dy: number) {
+    const { width, height } = item.getBoundingClientRect(), { font, color } = getComputedStyle(item);
+    this.el = item.cloneNode(true) as HTMLElement;
+    for (const e of [this.el, ...this.el.querySelectorAll("*")]) for (const name of ["id", "data-idx", "data-drag-id"]) e.removeAttribute(name);
+    this.el.classList.add("drag-ghost");
+    this.el.setAttribute("aria-hidden", "true");
+    Object.assign(this.el.style, { width: `${width}px`, height: `${height}px`, font, color });
+    document.body.appendChild(this.el);
+  }
+  move(x: number, y: number) {
+    this.el.style.transform = `translate(${x - this.dx}px, ${y - this.dy}px)`;
+    // Over a pane, App shows a label for a tab, and where it would go.
+    const label = this.tab && document.elementsFromPoint(x, y).some(e => (e as HTMLElement).dataset?.groupLeaf);
+    this.el.style.visibility = label ? "hidden" : "";
+  }
+  remove() { this.el.remove(); }
+}
+
+export function useDragReorder<T>({ items, direction, itemSelector, onReorder, ghost }: Options<T>) {
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   const [overIdx, setOverIdx] = useState<number | null>(null);
-  const stateRef = useRef<{ startIdx: number; startX: number; startY: number; dragging: boolean } | null>(null);
+  const stateRef = useRef<{ startIdx: number; startX: number; startY: number; dragging: boolean; item: HTMLElement | null } | null>(null);
+  const ghostRef = useRef<Ghost | null>(null);
+  useEffect(() => () => ghostRef.current?.remove(), []);
 
   const onPointerDown = (e: React.PointerEvent, idx: number) => {
     if (e.button !== 0) return; // left click only
-    stateRef.current = { startIdx: idx, startX: e.clientX, startY: e.clientY, dragging: false };
+    stateRef.current = { startIdx: idx, startX: e.clientX, startY: e.clientY, dragging: false, item: (e.target as Element).closest<HTMLElement>(itemSelector) };
   };
 
   useEffect(() => {
@@ -28,8 +52,15 @@ export function useDragReorder<T>({ items, direction, itemSelector, onReorder }:
         s.dragging = true;
         setDragIdx(s.startIdx);
         document.body.style.cursor = "grabbing";
+        const part = ghost ? s.item?.querySelector<HTMLElement>(ghost) : s.item;
+        if (part) {
+          const { left, top } = part.getBoundingClientRect();
+          ghostRef.current?.remove();
+          ghostRef.current = new Ghost(part, s.item!.hasAttribute("data-drag-id"), s.startX - left, s.startY - top);
+        }
       }
       if (s.dragging) {
+        ghostRef.current?.move(e.clientX, e.clientY);
         // Find the item under the pointer
         const el = document.elementFromPoint(e.clientX, e.clientY);
         if (!el) return;
@@ -63,6 +94,8 @@ export function useDragReorder<T>({ items, direction, itemSelector, onReorder }:
         }
       }
       stateRef.current = null;
+      ghostRef.current?.remove();
+      ghostRef.current = null;
       document.body.style.cursor = "";
       setDragIdx(null);
       setOverIdx(null);
@@ -76,7 +109,7 @@ export function useDragReorder<T>({ items, direction, itemSelector, onReorder }:
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
     };
-  }, [items, dragIdx, overIdx, onReorder, itemSelector, direction]);
+  }, [items, dragIdx, overIdx, onReorder, itemSelector, direction, ghost]);
 
   return { dragIdx, overIdx, onPointerDown };
 }

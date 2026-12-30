@@ -73,3 +73,30 @@ test("where motion is reduced a moving picture is replaced by its first frame", 
   expect(source.getAttribute("media")).toBe("(prefers-reduced-motion: reduce)");
   expect(source.getAttribute("srcset")).toBe("still.png");
 });
+test("one run of an agent looks the same wherever it is shown, and the next run is picked anew", () => {
+  const random = vi.spyOn(Math, "random").mockReturnValue(0);
+  const first = show(<WorkingSprite run="tab" />);
+  random.mockReturnValue(0.99);
+  const second = show(<WorkingSprite run="tab" />), other = show(<WorkingSprite run="another" />);
+  expect(second.img()!.getAttribute("src")).toBe(first.img()!.getAttribute("src"));
+  expect(other.img()!.getAttribute("src")).not.toBe(first.img()!.getAttribute("src"));
+  // Turned off: both change to the same one.
+  random.mockReturnValueOnce(0.2).mockReturnValueOnce(0.9);
+  set({ animationsOff: [BUILT_IN[0].id] });
+  expect(second.img()!.getAttribute("src")).toBe(first.img()!.getAttribute("src"));
+  act(() => { first.root.unmount(); });
+  random.mockReturnValue(0.99);
+  const kept = second.img()!.getAttribute("src");
+  expect(show(<WorkingSprite run="tab" />).img()!.getAttribute("src")).toBe(kept);
+  document.body.innerHTML = "";
+  random.mockRestore();
+});
+test("a run that is over is forgotten", () => {
+  const random = vi.spyOn(Math, "random").mockReturnValue(0);
+  const { root, img } = show(<WorkingSprite run="over" />);
+  const was = img()!.getAttribute("src");
+  act(() => root.unmount());
+  random.mockReturnValue(0.99);
+  expect(show(<WorkingSprite run="over" />).img()!.getAttribute("src")).not.toBe(was);
+  random.mockRestore();
+});

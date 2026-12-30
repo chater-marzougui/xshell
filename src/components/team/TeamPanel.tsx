@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { X } from "lucide-react";
+import { useDragReorder } from "../../hooks/useDragReorder";
 import type { Bundle } from "../../lib/bundles";
 import { hasUnsent, interrupt, onTalk, sendPrompt, userTalked } from "../../lib/prompting";
 import { excerpt, type TabStatus } from "../../lib/tabStatus";
@@ -27,12 +28,16 @@ interface Props {
   onEndHandover: (done: boolean) => void;
   onAdd: () => void;
   onHide: () => void;
+  onReorder: (tabIds: string[]) => void;
 }
+
+// Its place in the list, when it can be dragged to another.
+interface Drag { idx: number; dragged: boolean; line?: "before" | "after"; onDown: (e: React.PointerEvent) => void }
 
 const SHORT_TURN_MS = 5_000; // one that is over before it was seen at work
 const UNSENT = "You have unsent text in its tab.";
 
-function Member({ tab, status, reports, projectIcons, active, onOpen, onRenew, only, heard, role, children }: { only?: boolean; heard: number; role?: string; children?: ReactNode; tab: Tab; status?: TabStatus; reports: boolean; projectIcons: Record<string, ProjectSettings>; active: boolean; onOpen: () => void; onRenew: () => void }) {
+function Member({ tab, status, reports, projectIcons, active, onOpen, onRenew, drag, only, heard, role, children }: { drag?: Drag; only?: boolean; heard: number; role?: string; children?: ReactNode; tab: Tab; status?: TabStatus; reports: boolean; projectIcons: Record<string, ProjectSettings>; active: boolean; onOpen: () => void; onRenew: () => void }) {
   const state = memberState(tab, status, reports);
   const { title: chat, subtitle: project, icon } = tabLook(tab, projectIcons);
   const [title, subtitle] = project ? [project, chat] : [chat]; // chats are often named after what another project asked
@@ -69,14 +74,17 @@ function Member({ tab, status, reports, projectIcons, active, onOpen, onRenew, o
   const last = working && sent ? `You: ${sent}` : excerpt(said ?? "");
 
   return (
-    <section className={`team-member ${state === "waiting" ? "hot" : ""} ${active ? "active" : ""}`} aria-label={title}>
+    <section className={`team-member ${state === "waiting" ? "hot" : ""} ${active ? "active" : ""} ${drag?.dragged ? "team-dragging" : ""}`} aria-label={title} data-idx={drag?.idx}>
+      {drag?.line && <div className={`team-drop-line team-drop-${drag.line}`} />}
+      <div className={`team-top ${drag ? "movable" : ""}`} onPointerDown={drag?.onDown}>
       <div className="team-row">
         {icon}
         <button className="team-title truncate" title={`Open ${title}`} onClick={onOpen}>{title}</button>
-        <StatusDot status={status} />
+        <StatusDot status={status} of={tab.id} />
         <span className={`team-state ${state}`}>{STATE_LABEL[state]}</span>
       </div>
       {(subtitle || role) && <div className="team-project">{role && <strong>{role}</strong>}{subtitle}</div>}
+      </div>
       <div className="team-last">{last || (state === "starting" ? "Open its tab: it may still be starting, or ask something first." : "Nothing said yet.")}</div>
       {children}
       <div className="team-acts">
@@ -114,10 +122,19 @@ function Held({ item, held: { why, now }, approve, onSend, onDrop }: { item: Out
 }
 
 // Beside the terminals of a team: its agents, what they do, and a place to write to each.
-export function TeamPanel({ team, members, tabStatus, reporting, projectIcons, activeTabId, leader, teamWork, onOpen, onRenew, onHandover, onNotes, onEndHandover, onAdd, onHide }: Props) {
+export function TeamPanel({ team, members, tabStatus, reporting, projectIcons, activeTabId, leader, teamWork, onOpen, onRenew, onHandover, onNotes, onEndHandover, onAdd, onHide, onReorder }: Props) {
   const work = teamWork.work[team.id] ?? EMPTY;
   const [noNotes, setNoNotes] = useState(false);
   const { handover, notes } = work, held = teamWork.holds[team.id];
+  const agents = members.filter(t => t.shellMode !== "raw" && t !== leader);
+  // Older chats stay at the end: they are gone after the handover.
+  const movable = agents.filter(t => !t.source);
+  const { dragIdx, overIdx, onPointerDown } = useDragReorder({ items: movable, direction: "vertical", itemSelector: ".team-member[data-idx]", ghost: ".team-top", onReorder: next => onReorder(next.map(t => t.id)) });
+  const dragOf = (idx: number): Drag | undefined => {
+    if (idx < 0 || movable.length < 2) return;
+    const moves = dragIdx !== null && overIdx !== dragIdx && overIdx !== dragIdx + 1;
+    return { idx, dragged: dragIdx === idx, line: !moves ? undefined : overIdx === idx ? "before" : overIdx === idx + 1 && idx === movable.length - 1 ? "after" : undefined, onDown: e => onPointerDown(e, idx) };
+  };
   const answers = work.reports.filter(r => r.kind === "answer").length;
   return (
     <aside className="team-panel" aria-label={`Team ${team.name}`}>
@@ -162,8 +179,8 @@ export function TeamPanel({ team, members, tabStatus, reporting, projectIcons, a
           {noNotes && <p role="status">The orchestrator has not written them yet.</p>}
         </div>
       )}
-      {members.filter(t => t.shellMode !== "raw" && t !== leader).map(tab => (
-        <Member key={tab.id} only={!!tab.source} role={tab.source && "Only asked"} heard={teamWork.heard} tab={tab} status={tabStatus[tab.id]} reports={reporting.has(tab.id)} projectIcons={projectIcons} active={tab.id === activeTabId} onOpen={() => onOpen(tab.id)} onRenew={() => onRenew(tab.id)}>
+      {agents.map(tab => (
+        <Member key={tab.id} drag={dragOf(movable.indexOf(tab))} only={!!tab.source} role={tab.source && "Only asked"} heard={teamWork.heard} tab={tab} status={tabStatus[tab.id]} reports={reporting.has(tab.id)} projectIcons={projectIcons} active={tab.id === activeTabId} onOpen={() => onOpen(tab.id)} onRenew={() => onRenew(tab.id)}>
           {work.out.filter(o => o.to === tab.id && teamWork.holds[o.id]).map(o => <Held key={o.id} item={o} held={teamWork.holds[o.id]} approve={!!work.ask && !o.ok} onSend={() => teamWork.release(team.id, o.id)} onDrop={() => teamWork.drop(team.id, o.id)} />)}
         </Member>
       ))}

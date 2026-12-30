@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { bundleAfterMove, bundleOf, gathered, nextColor, COLORS, putIn, used, type Bundle } from "./bundles";
+import { inOrder, bundleAfterMove, bundleOf, gathered, nextColor, COLORS, putIn, used, type Bundle } from "./bundles";
 import type { Tab } from "../types";
 
 const tab = (id: string, over: Partial<Tab> = {}): Tab => ({ id, type: "terminal", title: id, ...over });
@@ -46,4 +46,9 @@ test("the lead of a team is not the lead of the next one it is dragged to", () =
   const tabs = [{ id: "a", type: "terminal", title: "a", bundleId: "x", leads: true }] as any;
   expect(putIn(tabs, "a", "x")[0].leads).toBe(true);
   expect(putIn(tabs, "a", "y")[0].leads).toBeUndefined();
+});
+test("tabs take a new order in the places they have, the others stay", () => {
+  const tabs = ["a", "x", "b", "c"].map(id => ({ id })) as Tab[];
+  expect(inOrder(tabs, ["c", "a", "b"]).map(t => t.id)).toEqual(["c", "x", "a", "b"]);
+  expect(inOrder(tabs, ["b", "gone", "a"]).map(t => t.id)).toEqual(["b", "x", "a", "c"]);
 });

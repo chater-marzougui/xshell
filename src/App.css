@@ -252,7 +252,7 @@ input, textarea, [contenteditable="true"], .xterm, .xterm *, .selectable { user-
 
 /* Floating drag ghost — positioned via transform (updated directly in the pointermove
    handler, not via React state) so the background stays visible and nothing flickers. */
-.ds-drag-ghost { position: fixed; top: 0; left: 0; pointer-events: none; z-index: 3500; opacity: 0.55; filter: drop-shadow(0 6px 12px rgba(0,0,0,0.5)); will-change: transform; }
+.ds-drag-ghost { position: fixed; top: 0; left: 0; pointer-events: none; z-index: 3500; opacity: 0.9; filter: drop-shadow(0 6px 12px rgba(0,0,0,0.5)); will-change: transform; }
 
 /* ── Main Content Area ────────────────────────────────────────────── */
 
@@ -327,7 +327,11 @@ input, textarea, [contenteditable="true"], .xterm, .xterm *, .selectable { user-
 .tab-drop-line { position: absolute; top: 4px; bottom: 4px; width: 2px; background: var(--accent-terracotta); border-radius: 1px; pointer-events: none; box-shadow: 0 0 6px var(--accent-terracotta); }
 .tab-drop-line-before { left: -2px; }
 .tab-drop-line-after { right: -2px; }
-.tab-item.tab-dragging { opacity: 0.55; }
+.tab-item.tab-dragging { opacity: 0.35; }
+
+/* The copy of a dragged tab or agent under the mouse (hooks/useDragReorder.ts). */
+.drag-ghost { position: fixed !important; top: 0; left: 0; z-index: 3500; margin: 0 !important; box-sizing: border-box; pointer-events: none; animation: none !important; transition: none !important; background: var(--bg-elevated) !important; border: 1px solid var(--accent-terracotta) !important; border-radius: 7px; box-shadow: 0 8px 20px rgba(0,0,0,0.45); will-change: transform; }
+body:has(> .drag-ghost) .tab-tooltip { display: none; }
 
 /* Close button reserves no layout space — it's anchored to the tab's right edge and fades in on hover.
    No backdrop by default (avoids a mismatched fade); it only gets a chip background on direct hover. */

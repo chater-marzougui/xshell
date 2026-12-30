@@ -48,7 +48,7 @@ import { useUpdateCheck } from "./hooks/useUpdateCheck";
 import { useTabStatus } from "./hooks/useTabStatus";
 import { useBusyTabs } from "./hooks/useBusyTabs";
 import { useBundles } from "./hooks/useBundles";
-import { bundleOf, gathered, putIn } from "./lib/bundles";
+import { bundleOf, gathered, inOrder, putIn } from "./lib/bundles";
 import { TeamDialog, type Picked } from "./components/team/TeamDialog";
 import { useTeamWork } from "./hooks/useTeamWork";
 import { leaderOf, membersOf } from "./lib/teamWork";
@@ -1459,7 +1459,7 @@ export default function App() {
       </div>
       {team && !team.team?.hidden && !showSettings && !showHome && (
         <TeamPanel key={team.id} team={team} members={leaderOf(tabs, team.id) ? [leaderOf(tabs, team.id)!, ...membersOf(tabs, team.id, projectIcons).map(m => m.tab)] : membersOf(tabs, team.id, projectIcons).map(m => m.tab)} tabStatus={tabStatus} reporting={reporting} projectIcons={projectIcons} activeTabId={teamAt!.id} leader={leaderOf(tabs, team.id)} teamWork={teamWork}
-          onOpen={handleSelectTab} onRenew={renewChat} onHandover={() => setHandoverOf(team.id)} onEndHandover={done => endHandover(team.id, done)} onNotes={async () => { const leader = leaderOf(tabs, team.id), notes = teamWork.work[team.id]?.notes; return !!leader && !!notes && openNotes(leader, notes); }} onAdd={() => setTeamDialog({ id: team.id })} onHide={() => bundleActions.setTeam(team.id, { ...team.team, hidden: true })} />
+          onOpen={handleSelectTab} onRenew={renewChat} onHandover={() => setHandoverOf(team.id)} onEndHandover={done => endHandover(team.id, done)} onNotes={async () => { const leader = leaderOf(tabs, team.id), notes = teamWork.work[team.id]?.notes; return !!leader && !!notes && openNotes(leader, notes); }} onReorder={ids => setTabs(prev => inOrder(prev, ids))} onAdd={() => setTeamDialog({ id: team.id })} onHide={() => bundleActions.setTeam(team.id, { ...team.team, hidden: true })} />
       )}
       </div>
       {handoverOf && leaderOf(tabs, handoverOf) && (

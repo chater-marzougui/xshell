@@ -134,7 +134,7 @@ export function TabSwitcher(props: Props) {
                       <div className="ts-row-title">{title}</div>
                       {subtitle && <div className="ts-row-sub">{subtitle}</div>}
                     </div>
-                    <StatusDot status={status} />
+                    <StatusDot status={status} of={id} />
                   </div>
                 );
               })}

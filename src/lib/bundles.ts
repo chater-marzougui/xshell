@@ -46,3 +46,10 @@ export function used(bundles: Bundle[], tabs: Tab[]): Bundle[] {
   const left = bundles.filter(b => tabs.some(t => t.bundleId === b.id));
   return left.length === bundles.length ? bundles : left;
 }
+
+// The tabs `ids` in that order, in the places they have now.
+export function inOrder(tabs: Tab[], ids: string[]): Tab[] {
+  const next = ids.flatMap(id => tabs.find(t => t.id === id) ?? []);
+  const moving = new Set(next.map(t => t.id));
+  return tabs.map(t => moving.has(t.id) ? next.shift()! : t);
+}

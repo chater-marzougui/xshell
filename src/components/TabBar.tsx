@@ -56,8 +56,9 @@ function RenameInput({ name, onDone, label = "Tab name", placeholder = "Automati
   );
 }
 
-export function StatusDot({ status }: { status?: TabStatus }) {
-  return status ? <span className={`tab-status tab-status-${status}`} role="status" aria-label={STATUS_LABEL[status]} title={STATUS_LABEL[status]}>{status === "working" && <WorkingSprite />}</span> : null;
+// `of`: the tab, so that its working animation is the same wherever it is shown.
+export function StatusDot({ status, of }: { status?: TabStatus; of?: string }) {
+  return status ? <span className={`tab-status tab-status-${status}`} role="status" aria-label={STATUS_LABEL[status]} title={STATUS_LABEL[status]}>{status === "working" && <WorkingSprite run={of} />}</span> : null;
 }
 
 function tabInitials(name: string): string {
@@ -448,7 +449,7 @@ export function TabBar({ onPinTab, onRenameTab, leftovers, tabStatus, tabs, entr
         onMouseEnter={(e) => showTooltip(bundle.folded ? "Show the tabs of this group" : "Fold this group", e.currentTarget)} onMouseLeave={hideTooltip}>
         {bundle.team && <Users size={11} aria-label="Team" />}
         <span className="truncate">{bundle.name}</span>
-        {bundle.folded && <><span className="tab-bundle-count">{ids.length}</span><StatusDot status={groupStatus(ids.map(id => tabStatus[id]))} /></>}
+        {bundle.folded && <><span className="tab-bundle-count">{ids.length}</span><StatusDot status={groupStatus(ids.map(id => tabStatus[id]))} of={ids.find(id => tabStatus[id] === "working")} /></>}
       </button>
     );
   };
@@ -492,7 +493,7 @@ export function TabBar({ onPinTab, onRenameTab, leftovers, tabStatus, tabs, entr
                     )}
                     <span className="tab-item-project">{leafCount} panes</span>
                   </div>
-                  <StatusDot status={groupStatus(collectLeafIds(g.layout).map(id => tabStatus[id]))} />
+                  <StatusDot status={groupStatus(collectLeafIds(g.layout).map(id => tabStatus[id]))} of={collectLeafIds(g.layout).find(id => tabStatus[id] === "working")} />
                   <div className="tab-item-close" onDoubleClick={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onCloseTab(g.id); }}>
                     <X size={11} />
                   </div>
@@ -520,7 +521,7 @@ export function TabBar({ onPinTab, onRenameTab, leftovers, tabStatus, tabs, entr
                     : <span className="tab-item-title truncate">{displayTitle}</span>}
                   {displaySubtitle && <span className="tab-item-project">{displaySubtitle}</span>}
                 </div>
-                <StatusDot status={tabStatus[tab.id]} />
+                <StatusDot status={tabStatus[tab.id]} of={tab.id} />
                 {tab.pinned
                   ? <Pin size={11} className="tab-pin" aria-label="Pinned" />
                   : <div className="tab-item-close" onDoubleClick={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onCloseTab(tab.id); }}>
