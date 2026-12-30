@@ -2,5 +2,6 @@
 
 fn main() {
     if let Some(code) = xshell_lib::team_command() { std::process::exit(code); }
+    xshell_lib::wait_for_previous();
     xshell_lib::run()
 }

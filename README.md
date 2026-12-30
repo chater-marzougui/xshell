@@ -109,6 +109,9 @@ More agents are on the way — the registry is built to grow.
 - **"New commits, pull?"** when the remote has something new. Your uncommitted work is kept.
 - **Several repositories** in one project folder.
 
+**Updates (Windows)**
+- **Settings → About → Install and restart** downloads the new version from this fork's releases, checks it against GitHub's checksum, and opens it with your tabs. The version before stays beside it as `xshell-previous.exe`. Where xshell may not write to its folder, as after the `.msi`, it opens the download page.
+
 **Tabs and shells**
 - **Run buttons** for each project: your own commands, and the scripts in `package.json`.
 - **Rename and pin tabs.** Pinned tabs open again after a restart.
@@ -187,7 +190,7 @@ npm install
 npm run personal:build
 ```
 
-The program is then `src-tauri/target/release/xshell-personal.exe` on Windows. The first build takes some minutes, later ones about one. This build never updates itself, so the original can't replace it.
+The program is then `src-tauri/target/release/xshell-personal.exe` on Windows. The first build takes some minutes, later ones about one. It is never updated by the original, which can't replace it.
 
 **The original**, without the additions, is on [xshell.sh](https://xshell.sh) and in its [releases](https://github.com/xshell-sh/xshell/releases/latest).
 

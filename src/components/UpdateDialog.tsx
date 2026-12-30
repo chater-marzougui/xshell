@@ -1,33 +1,25 @@
 import { useEffect } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import { X, ExternalLink, Download, Loader2, AlertTriangle } from "lucide-react";
+import { X } from "lucide-react";
 import type { UpdateInfo } from "../hooks/useUpdateCheck";
 import { useInstaller } from "../hooks/useInstaller";
+import { UpdateButtons, UpdateProgress, updateText } from "./UpdateSteps";
 import { renderMarkdown } from "../markdown";
 
-interface Props { info: UpdateInfo; onDismiss: () => void; }
+interface Props { info: UpdateInfo; working: string[]; onDismiss: () => void; }
 
 // On-start update notice — fires once per new GitHub release. Any close path (X button,
 // backdrop click, Esc, Dismiss, or View release) persists `last_seen_update_version`, so
 // the dialog stays gone on subsequent launches until a NEWER tag ships. The +1 badge on the
 // Settings cog and the About-tab dot are independent — they stay until the bundled version
 // actually catches up.
-export function UpdateDialog({ info, onDismiss }: Props) {
-  const installer = useInstaller(info.update);
+export function UpdateDialog({ info, working, onDismiss }: Props) {
+  const installer = useInstaller(info.program);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onDismiss(); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onDismiss]);
-
-  const pct = installer.progress != null ? Math.round(installer.progress * 100) : null;
-  const busy = installer.state !== "idle";
-  const btnLabel =
-    installer.state === "downloading" ? <><Loader2 size={11} className="settings-spin" /> Downloading{pct != null ? ` ${pct}%` : "…"}</> :
-    installer.state === "installing"  ? <><Loader2 size={11} className="settings-spin" /> Installing…</> :
-    installer.state === "restarting"  ? <><Loader2 size={11} className="settings-spin" /> Restarting…</> :
-                                        <><Download size={11} /> Install update</>;
 
   return (
     <div className="md-overlay" onClick={onDismiss}>
@@ -40,19 +32,8 @@ export function UpdateDialog({ info, onDismiss }: Props) {
           <div className="upd-summary">
             xshell <strong>{info.latestVersion}</strong> is available — you're on <strong>{info.currentVersion}</strong>.
           </div>
-          <div className="upd-install">{info.update ? "Click Install to download and apply the update; xshell will restart automatically." : "Download it and install it over this one."}</div>
-          {installer.error && (
-            <div className="settings-install-error upd-install-error">
-              <AlertTriangle size={12} />
-              <span>{installer.error}</span>
-              {info.releaseUrl && (
-                <button className="btn btn-ghost settings-action-btn" onClick={() => invoke("open_url", { url: info.releaseUrl! }).catch(() => {})}><ExternalLink size={11} /> Open releases</button>
-              )}
-            </div>
-          )}
-          {pct != null && busy && !installer.error && (
-            <div className="upd-progress"><div className="upd-progress-bar" style={{ width: `${pct}%` }} /></div>
-          )}
+          <div className="upd-install">{updateText(info, working)}</div>
+          <UpdateProgress installer={installer} />
           {info.releaseNotes && (
             <div className="upd-notes">
               <div className="upd-notes-head">Release notes — v{info.latestVersion}</div>
@@ -62,15 +43,8 @@ export function UpdateDialog({ info, onDismiss }: Props) {
         </div>
         <div className="upd-foot">
           <div className="upd-foot-spacer" />
-          {info.update && <button className="btn btn-primary" onClick={installer.run} disabled={busy}>
-            {btnLabel}
-          </button>}
           <button className="btn btn-ghost" onClick={onDismiss}>Dismiss</button>
-          {info.releaseUrl && (
-            <button className="btn btn-ghost" onClick={() => { invoke("open_url", { url: info.releaseUrl! }).catch(() => {}); }}>
-              <ExternalLink size={11} /> {info.update ? "View release" : "Open download page"}
-            </button>
-          )}
+          <UpdateButtons info={info} installer={installer} />
         </div>
       </div>
     </div>

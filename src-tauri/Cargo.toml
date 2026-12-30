@@ -34,6 +34,8 @@ nucleo-matcher = "0.3.1"
 regex = "1.13.2"
 listeners = "0.6"
 percent-encoding = "2"
+sha2 = "0.10"
+
 
 # Dev profile: fast incremental rebuilds, light optimization for deps
 [profile.dev]
@@ -62,6 +64,8 @@ incremental = false
 tempfile = "3"
 
 [target."cfg(windows)".dependencies]
+# Downloads an update (update.rs). native-tls is what Windows has; the updater plugin brings rustls.
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "native-tls", "system-proxy"] }
 webview2-com = "0.38"
 windows = { version = "0.62", features = ["Data_Xml_Dom", "Foundation", "UI_Notifications", "Win32_Foundation", "Win32_System_Power", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 windows-core = "0.61"

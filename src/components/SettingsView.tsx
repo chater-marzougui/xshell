@@ -18,6 +18,7 @@ import { useActiveTheme } from "../hooks/useTheme";
 import { TERM_BG_DEFAULTS, isOwnBackground, terminalPalette } from "../lib/themes";
 import type { UpdateInfo, ReleaseEntry } from "../hooks/useUpdateCheck";
 import { useInstaller } from "../hooks/useInstaller";
+import { UpdateButtons, UpdateProgress, updateText } from "./UpdateSteps";
 import { renderMarkdown } from "../markdown";
 
 interface SettingsViewProps {
@@ -77,6 +78,7 @@ interface SettingsViewProps {
   taskbarBadge: boolean;
   onSetTaskbarBadge: (enabled: boolean) => void;
   updateInfo: UpdateInfo;
+  working?: string[]; // agents an update would stop
 }
 
 type Category = "appearance" | "agents" | "terminal" | "behavior" | "shortcuts" | "about";
@@ -186,7 +188,7 @@ export function Section({ title, description, children }: { title: string; descr
   );
 }
 
-export function SettingsView({ defaultAgent, onSetDefaultAgent, gitLazyPolling, onSetGitLazyPolling, gitChangesTree, onSetGitChangesTree, fileExplorerOnStart, onSetFileExplorerOnStart, contextTreeEnabled, onSetContextTreeEnabled, terminalBgColor, onSetTerminalBgColor, defaultTerminalFontSize, onSetDefaultTerminalFontSize, notifications, checkRemote, onSetCheckRemote, leftoverMode, onSetLeftoverMode, onSetNotifications, alwaysOnTop, onSetAlwaysOnTop, defaultShell, onSetDefaultShell, fullscreenRendering, onSetFullscreenRendering, forceSyncOutput, onSetForceSyncOutput, webglRendering, onSetWebglRendering, terminalFontWeight, onSetTerminalFontWeight, eagerInitTabs, onSetEagerInitTabs, showRateLimitInSidebar, onSetShowRateLimitInSidebar, showSessionRowMetrics, onSetShowSessionRowMetrics, showSessionRowMetricsCodex, onSetShowSessionRowMetricsCodex, showSessionRowMetricsOpencode, onSetShowSessionRowMetricsOpencode, showRateLimitInSidebarCodex, onSetShowRateLimitInSidebarCodex, showTerminalHeaderStats, onSetShowTerminalHeaderStats, showProjectStatsChart, onSetShowProjectStatsChart, onSetShortcuts, keepAwake, onSetKeepAwake, askBeforeClosing, onSetAskBeforeClosing, taskbarBadge, onSetTaskbarBadge, updateInfo }: SettingsViewProps) {
+export function SettingsView({ working = [], defaultAgent, onSetDefaultAgent, gitLazyPolling, onSetGitLazyPolling, gitChangesTree, onSetGitChangesTree, fileExplorerOnStart, onSetFileExplorerOnStart, contextTreeEnabled, onSetContextTreeEnabled, terminalBgColor, onSetTerminalBgColor, defaultTerminalFontSize, onSetDefaultTerminalFontSize, notifications, checkRemote, onSetCheckRemote, leftoverMode, onSetLeftoverMode, onSetNotifications, alwaysOnTop, onSetAlwaysOnTop, defaultShell, onSetDefaultShell, fullscreenRendering, onSetFullscreenRendering, forceSyncOutput, onSetForceSyncOutput, webglRendering, onSetWebglRendering, terminalFontWeight, onSetTerminalFontWeight, eagerInitTabs, onSetEagerInitTabs, showRateLimitInSidebar, onSetShowRateLimitInSidebar, showSessionRowMetrics, onSetShowSessionRowMetrics, showSessionRowMetricsCodex, onSetShowSessionRowMetricsCodex, showSessionRowMetricsOpencode, onSetShowSessionRowMetricsOpencode, showRateLimitInSidebarCodex, onSetShowRateLimitInSidebarCodex, showTerminalHeaderStats, onSetShowTerminalHeaderStats, showProjectStatsChart, onSetShowProjectStatsChart, onSetShortcuts, keepAwake, onSetKeepAwake, askBeforeClosing, onSetAskBeforeClosing, taskbarBadge, onSetTaskbarBadge, updateInfo }: SettingsViewProps) {
   const [active, setActive] = useState<Category>("appearance");
   const [wizardOpen, setWizardOpen] = useState(false);
   // Has the user run the wizard? Drives the disabled-state of the rate-limit + session-row
@@ -201,7 +203,7 @@ export function SettingsView({ defaultAgent, onSetDefaultAgent, gitLazyPolling, 
   // question on their own; expanding is for digging into an agent's settings.
   const [expandedAgents, setExpandedAgents] = useState<Record<AgentId, boolean>>(() => Object.fromEntries(AGENT_IDS.map(id => [id, false])) as Record<AgentId, boolean>);
   const toggleAgent = (id: AgentId) => setExpandedAgents(prev => ({ ...prev, [id]: !prev[id] }));
-  const installer = useInstaller(updateInfo.update);
+  const installer = useInstaller(updateInfo.program ?? null);
   const shells = getAvailableShells();
   const { tt, Tooltip } = useTooltip();
   const look = useActiveTheme();
@@ -519,31 +521,10 @@ export function SettingsView({ defaultAgent, onSetDefaultAgent, gitLazyPolling, 
                 </div>
               </SettingRow>
               {updateInfo.updateAvailable && (
-                <SettingRow title="Update" description={updateInfo.update ? "Download and install the new version in place. xshell restarts automatically when the install finishes." : "Download the new version and install it over this one."}>
+                <SettingRow title="Update" description={updateText(updateInfo, working)}>
                   <div className="settings-update-col">
-                    <div className="settings-version-row">
-                      {updateInfo.update && <button className="btn btn-primary settings-action-btn" onClick={installer.run} disabled={installer.state !== "idle"}>
-                        {installer.state === "downloading" ? <><Loader2 size={11} className="settings-spin" /> Downloading{installer.progress != null ? ` ${Math.round(installer.progress * 100)}%` : "…"}</> :
-                         installer.state === "installing"  ? <><Loader2 size={11} className="settings-spin" /> Installing…</> :
-                         installer.state === "restarting"  ? <><Loader2 size={11} className="settings-spin" /> Restarting…</> :
-                                                             <><Download size={11} /> Install update</>}
-                      </button>}
-                      {updateInfo.releaseUrl && (
-                        <button className="btn btn-ghost settings-action-btn" onClick={() => invoke("open_url", { url: updateInfo.releaseUrl! }).catch(() => {})}><ExternalLink size={11} /> {updateInfo.update ? "View release" : "Open download page"}</button>
-                      )}
-                    </div>
-                    {installer.progress != null && installer.state !== "idle" && !installer.error && (
-                      <div className="upd-progress"><div className="upd-progress-bar" style={{ width: `${Math.round(installer.progress * 100)}%` }} /></div>
-                    )}
-                    {installer.error && (
-                      <div className="settings-install-error">
-                        <AlertTriangle size={12} />
-                        <span>{installer.error}</span>
-                        {updateInfo.releaseUrl && (
-                          <button className="btn btn-ghost settings-action-btn" onClick={() => invoke("open_url", { url: updateInfo.releaseUrl! }).catch(() => {})}><ExternalLink size={11} /> Open releases</button>
-                        )}
-                      </div>
-                    )}
+                    <div className="settings-version-row"><UpdateButtons info={updateInfo} installer={installer} className="settings-action-btn" /></div>
+                    <UpdateProgress installer={installer} />
                   </div>
                 </SettingRow>
               )}
