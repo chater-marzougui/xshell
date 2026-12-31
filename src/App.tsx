@@ -18,6 +18,7 @@ import { putSettings, runProjectCommand } from "./lib/runCommands";
 import { setShortcuts, type CustomShortcuts } from "./lib/shortcuts";
 import { visibleNews } from "./lib/gitNews";
 import { useRemoteNews } from "./hooks/useRemoteNews";
+import { useAgentFiles } from "./hooks/useAgentFiles";
 import { useAgentLook } from "./hooks/useAgentLook";
 import { RemoteNotice } from "./components/RemoteNotice";
 import { listen } from "@tauri-apps/api/event";
@@ -143,6 +144,7 @@ export default function App() {
   const [leftoverMode, setLeftoverMode] = useState<LeftoverMode>("ask");
   const [keepAwake, setKeepAwake] = useState(true);
   const [askBeforeClosing, setAskBeforeClosing] = useState(true);
+  const [showAgentFiles, setShowAgentFiles] = useState(true);
   const [taskbarBadge, setTaskbarBadge] = useState(true);
   const [contextTreeEnabled, setContextTreeEnabled] = useState(true);
   // Both default to true: setting up the statusline hook is the meaningful gesture, the
@@ -251,7 +253,7 @@ export default function App() {
       try {
         await loadAppearance();
         const store = await load("settings.json", { defaults: {}, autoSave: true });
-        const [paths, icons, savedTabs, savedGroups, gitLazy, bgColor, aot, shell, ctxEnabled, defFont, gitTree, fileExpOnStart, storedLayout, rlSidebar, rowMetrics, fsRender, termHeaderStats, projectStatsChart, statsView, syncOut, eagerInit, webgl, fontWeight, defAgent, rowMetricsCodex, rlSidebarCodex, rowMetricsOpencode, notify, leftover, remoteCheck, shortcuts, awake, askClose, badge] = await Promise.all([
+        const [paths, icons, savedTabs, savedGroups, gitLazy, bgColor, aot, shell, ctxEnabled, defFont, gitTree, fileExpOnStart, storedLayout, rlSidebar, rowMetrics, fsRender, termHeaderStats, projectStatsChart, statsView, syncOut, eagerInit, webgl, fontWeight, defAgent, rowMetricsCodex, rlSidebarCodex, rowMetricsOpencode, notify, leftover, remoteCheck, shortcuts, awake, askClose, badge, agentFiles] = await Promise.all([
           store.get<string[]>("project_paths"),
           store.get<Record<string, ProjectSettings>>("project_icons"),
           store.get<Tab[]>("open_tabs"),
@@ -286,6 +288,7 @@ export default function App() {
           store.get<boolean>("keep_awake"),
           store.get<boolean>("ask_before_closing"),
           store.get<boolean>("taskbar_badge"),
+          store.get<boolean>("show_agent_files"),
         ]);
         // Layout: prefer the explicit `sidebar_layout` if present; otherwise migrate
         // from the flat `project_paths` list by wrapping each path in a project item.
@@ -317,6 +320,7 @@ export default function App() {
         if (typeof awake === "boolean") setKeepAwake(awake);
         if (typeof askClose === "boolean") setAskBeforeClosing(askClose);
         if (typeof badge === "boolean") setTaskbarBadge(badge);
+        if (typeof agentFiles === "boolean") setShowAgentFiles(agentFiles);
         if (leftover === "ask" || leftover === "stop" || leftover === "keep") setLeftoverMode(leftover);
         if (typeof fsRender === "boolean") setFullscreenRendering(fsRender);
         if (typeof syncOut === "boolean") setForceSyncOutput(syncOut);
@@ -533,6 +537,11 @@ export default function App() {
   const persistKeepAwake = useCallback(async (enabled: boolean) => {
     setKeepAwake(enabled);
     try { const store = await load("settings.json", { defaults: {}, autoSave: true }); await store.set("keep_awake", enabled); } catch (_) {}
+  }, []);
+
+  const persistShowAgentFiles = useCallback(async (enabled: boolean) => {
+    setShowAgentFiles(enabled);
+    try { const store = await load("settings.json", { defaults: {}, autoSave: true }); await store.set("show_agent_files", enabled); } catch (_) {}
   }, []);
 
   const persistAskBeforeClosing = useCallback(async (enabled: boolean) => {
@@ -1083,6 +1092,8 @@ export default function App() {
     if (activeTabIdRef.current === id) setActiveTabId(next.id);
     return next.id;
   };
+  const inUse = tabs.find(t => t.id === activeTabId) ? activeTabId : activeLeafByGroup[activeTabId] ?? null;
+  useAgentFiles({ ready: tabsRestored, on: showAgentFiles, tabs, active: inUse });
   const teamWork = useTeamWork({ ready: tabsRestored, tabs, bundles, tabStatus, reporting, projects: projectIcons, unsaved: id => unsaved(id).length > 0, replace: replaceTab });
   // Older chats: an open one stays where it is, one from history gets a tab, which starts when it is asked.
   const beginHandover = async (teamId: string, words: string, sources: Source[]) => {
@@ -1372,7 +1383,7 @@ export default function App() {
       <div className="main-content">
         {/* Settings view — hidden unless activeTabId === 'settings' */}
         <div style={{ display: showSettings ? "flex" : "none", flex: 1, overflow: "hidden" }}>
-          <SettingsView working={busy.map(tabName)} defaultAgent={defaultAgent} onSetDefaultAgent={persistDefaultAgent} gitLazyPolling={gitLazyPolling} onSetGitLazyPolling={persistGitLazyPolling} gitChangesTree={gitChangesTree} onSetGitChangesTree={persistGitChangesTree} fileExplorerOnStart={fileExplorerOnStart} onSetFileExplorerOnStart={persistFileExplorerOnStart} contextTreeEnabled={contextTreeEnabled} onSetContextTreeEnabled={persistContextTreeEnabled} terminalBgColor={terminalBgColor} onSetTerminalBgColor={persistTerminalBgColor} defaultTerminalFontSize={defaultTerminalFontSize} onSetDefaultTerminalFontSize={persistDefaultTerminalFontSize} notifications={notifications} onSetNotifications={persistNotifications} checkRemote={checkRemote} onSetCheckRemote={persistCheckRemote} leftoverMode={leftoverMode} onSetLeftoverMode={persistLeftoverMode} alwaysOnTop={alwaysOnTop} onSetAlwaysOnTop={persistAlwaysOnTop} defaultShell={defaultShell} onSetDefaultShell={persistDefaultShell} fullscreenRendering={fullscreenRendering} onSetFullscreenRendering={persistFullscreenRendering} forceSyncOutput={forceSyncOutput} onSetForceSyncOutput={persistForceSyncOutput} webglRendering={webglRendering} onSetWebglRendering={persistWebglRendering} terminalFontWeight={terminalFontWeight} onSetTerminalFontWeight={persistTerminalFontWeight} eagerInitTabs={eagerInitTabs} onSetEagerInitTabs={persistEagerInitTabs} showRateLimitInSidebar={showRateLimitInSidebar} onSetShowRateLimitInSidebar={persistShowRateLimitInSidebar} showSessionRowMetrics={showSessionRowMetrics} onSetShowSessionRowMetrics={persistShowSessionRowMetrics} showSessionRowMetricsCodex={showSessionRowMetricsCodex} onSetShowSessionRowMetricsCodex={persistShowSessionRowMetricsCodex} showSessionRowMetricsOpencode={showSessionRowMetricsOpencode} onSetShowSessionRowMetricsOpencode={persistShowSessionRowMetricsOpencode} showRateLimitInSidebarCodex={showRateLimitInSidebarCodex} onSetShowRateLimitInSidebarCodex={persistShowRateLimitInSidebarCodex} showTerminalHeaderStats={showTerminalHeaderStats} onSetShowTerminalHeaderStats={persistShowTerminalHeaderStats} showProjectStatsChart={showProjectStatsChart} onSetShowProjectStatsChart={persistShowProjectStatsChart} onSetShortcuts={persistShortcuts} keepAwake={keepAwake} onSetKeepAwake={persistKeepAwake} askBeforeClosing={askBeforeClosing} onSetAskBeforeClosing={persistAskBeforeClosing} taskbarBadge={taskbarBadge} onSetTaskbarBadge={persistTaskbarBadge} updateInfo={updateInfo} />
+          <SettingsView working={busy.map(tabName)} defaultAgent={defaultAgent} onSetDefaultAgent={persistDefaultAgent} gitLazyPolling={gitLazyPolling} onSetGitLazyPolling={persistGitLazyPolling} gitChangesTree={gitChangesTree} onSetGitChangesTree={persistGitChangesTree} fileExplorerOnStart={fileExplorerOnStart} onSetFileExplorerOnStart={persistFileExplorerOnStart} contextTreeEnabled={contextTreeEnabled} onSetContextTreeEnabled={persistContextTreeEnabled} terminalBgColor={terminalBgColor} onSetTerminalBgColor={persistTerminalBgColor} defaultTerminalFontSize={defaultTerminalFontSize} onSetDefaultTerminalFontSize={persistDefaultTerminalFontSize} notifications={notifications} onSetNotifications={persistNotifications} checkRemote={checkRemote} onSetCheckRemote={persistCheckRemote} leftoverMode={leftoverMode} onSetLeftoverMode={persistLeftoverMode} alwaysOnTop={alwaysOnTop} onSetAlwaysOnTop={persistAlwaysOnTop} defaultShell={defaultShell} onSetDefaultShell={persistDefaultShell} fullscreenRendering={fullscreenRendering} onSetFullscreenRendering={persistFullscreenRendering} forceSyncOutput={forceSyncOutput} onSetForceSyncOutput={persistForceSyncOutput} webglRendering={webglRendering} onSetWebglRendering={persistWebglRendering} terminalFontWeight={terminalFontWeight} onSetTerminalFontWeight={persistTerminalFontWeight} eagerInitTabs={eagerInitTabs} onSetEagerInitTabs={persistEagerInitTabs} showRateLimitInSidebar={showRateLimitInSidebar} onSetShowRateLimitInSidebar={persistShowRateLimitInSidebar} showSessionRowMetrics={showSessionRowMetrics} onSetShowSessionRowMetrics={persistShowSessionRowMetrics} showSessionRowMetricsCodex={showSessionRowMetricsCodex} onSetShowSessionRowMetricsCodex={persistShowSessionRowMetricsCodex} showSessionRowMetricsOpencode={showSessionRowMetricsOpencode} onSetShowSessionRowMetricsOpencode={persistShowSessionRowMetricsOpencode} showRateLimitInSidebarCodex={showRateLimitInSidebarCodex} onSetShowRateLimitInSidebarCodex={persistShowRateLimitInSidebarCodex} showTerminalHeaderStats={showTerminalHeaderStats} onSetShowTerminalHeaderStats={persistShowTerminalHeaderStats} showProjectStatsChart={showProjectStatsChart} onSetShowProjectStatsChart={persistShowProjectStatsChart} onSetShortcuts={persistShortcuts} keepAwake={keepAwake} onSetKeepAwake={persistKeepAwake} askBeforeClosing={askBeforeClosing} onSetAskBeforeClosing={persistAskBeforeClosing} showAgentFiles={showAgentFiles} onSetShowAgentFiles={persistShowAgentFiles} taskbarBadge={taskbarBadge} onSetTaskbarBadge={persistTaskbarBadge} updateInfo={updateInfo} />
         </div>
         {/* Home view — hidden when a terminal tab is active */}
         <div style={{ display: showHome ? "flex" : "none", flex: 1, overflow: "hidden" }}>
@@ -1459,7 +1470,7 @@ export default function App() {
           // the subtree (which kills the PTY in TerminalTab's cleanup). Keying by tab.id
           // makes a reorder a pure move — the TerminalTab instance, xterm, and PTY survive.
           return createPortal(
-            <TerminalTab tab={tab} background={tab.projectPath ? projectIcons[tab.projectPath.toLowerCase()]?.background : undefined} isActive={tab.id === activeTabId || (!!tab.groupId && tab.groupId === activeTabId && activeLeafByGroup[tab.groupId] === tab.id)} gitLazyPolling={gitLazyPolling} gitChangesTree={gitChangesTree} fileExplorerOnStart={fileExplorerOnStart} terminalBgColor={terminalBgColor} defaultFontSize={defaultTerminalFontSize} defaultShellId={defaultShell} fullscreenRendering={fullscreenRendering} forceSyncOutput={forceSyncOutput} webglRendering={webglRendering} terminalFontWeight={terminalFontWeight} eagerInit={eagerInitTabs || !!tab.startNow} theme={theme} projectEncodedName={encodedName} showTerminalHeaderStats={showTerminalHeaderStats} onBranchSwitch={handleSwitchTabToBranch} onAttention={markAttention} onProgramStatus={reportStatus} onOutput={reportOutput} waiting={tabStatus[tab.id] === "waiting"} />,
+            <TerminalTab tab={tab} background={tab.projectPath ? projectIcons[tab.projectPath.toLowerCase()]?.background : undefined} isActive={tab.id === activeTabId || (!!tab.groupId && tab.groupId === activeTabId && activeLeafByGroup[tab.groupId] === tab.id)} gitLazyPolling={gitLazyPolling} gitChangesTree={gitChangesTree} fileExplorerOnStart={fileExplorerOnStart} terminalBgColor={terminalBgColor} defaultFontSize={defaultTerminalFontSize} defaultShellId={defaultShell} fullscreenRendering={fullscreenRendering} forceSyncOutput={forceSyncOutput} showAgentFiles={showAgentFiles} webglRendering={webglRendering} terminalFontWeight={terminalFontWeight} eagerInit={eagerInitTabs || !!tab.startNow} theme={theme} projectEncodedName={encodedName} showTerminalHeaderStats={showTerminalHeaderStats} onBranchSwitch={handleSwitchTabToBranch} onAttention={markAttention} onProgramStatus={reportStatus} onOutput={reportOutput} waiting={tabStatus[tab.id] === "waiting"} />,
             host,
             tab.id,
           );

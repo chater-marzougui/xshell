@@ -2,8 +2,9 @@ import type { DiffMode } from "./diff";
 
 // Files open in the viewer. A single click shows a file in one reusable preview tab; keeping it
 // (double-click) gives it a tab of its own.
+// `rendered`: starts drawn, also a kind of file that starts as text.
 // `repo`: folder of the repository that `path` of a diff belongs to, when it is not the project.
-export interface OpenFile { path: string; preview: boolean; diff?: DiffMode; repo?: string; sketch?: boolean }
+export interface OpenFile { path: string; preview: boolean; diff?: DiffMode; repo?: string; sketch?: boolean; rendered?: boolean }
 export interface OpenFiles {
   files: OpenFile[];
   active: string | null;
@@ -18,12 +19,12 @@ export const NO_FILES: OpenFiles = { files: [], active: null };
 
 let jumps = 0;
 
-export function openFile(state: OpenFiles, path: string, { keep = false, line, diff, repo, sketch }: { keep?: boolean; line?: number; diff?: DiffMode; repo?: string; sketch?: boolean } = {}): OpenFiles {
+export function openFile(state: OpenFiles, path: string, { keep = false, line, diff, repo, sketch, rendered }: { keep?: boolean; line?: number; diff?: DiffMode; repo?: string; sketch?: boolean; rendered?: boolean } = {}): OpenFiles {
   const key = fileKey({ path, diff, repo });
   const existing = state.files.some(f => fileKey(f) === key);
   const files = existing
-    ? state.files.map(f => (fileKey(f) === key && keep ? { ...f, preview: false } : f))
-    : [...state.files.filter(f => keep || !f.preview), { path, preview: !keep, ...(diff && { diff }), ...(repo && { repo }), ...(sketch && { sketch }) }];
+    ? state.files.map(f => (fileKey(f) === key && keep ? { ...f, preview: false, ...(rendered && { rendered }) } : f))
+    : [...state.files.filter(f => keep || !f.preview), { path, preview: !keep, ...(diff && { diff }), ...(repo && { repo }), ...(sketch && { sketch }), ...(rendered && { rendered }) }];
   return { files, active: key, target: line === undefined ? undefined : { line, seq: ++jumps } };
 }
 

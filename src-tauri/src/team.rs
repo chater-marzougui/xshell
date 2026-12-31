@@ -7,12 +7,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-const FOLDER: &str = "XSHELL_TEAM";
+pub const FOLDER: &str = "XSHELL_TEAM";
 const GUIDE: &str = include_str!("agent-team.md");
 const MAX_BYTES: u64 = 1024 * 1024;
 const WAIT: Duration = Duration::from_secs(20);
 // Claude Code would otherwise ask the user before each use.
-pub const ALLOWED: [&str; 3] = ["--allowedTools", "Bash(xshell-team:*)", "PowerShell(xshell-team:*)"];
+pub const ALLOWED: [&str; 2] = ["Bash(xshell-team:*)", "PowerShell(xshell-team:*)"];
 
 static FOLDERS: Mutex<Vec<(String, PathBuf)>> = Mutex::new(Vec::new()); // by tab
 
@@ -84,29 +84,42 @@ fn run(args: &[String]) -> Result<Answer, String> {
     ask(Path::new(&dir), &asked, WAIT)
 }
 
+// A program with a window has no console of its own, so what is typed by hand would get no answer.
+pub fn say(text: &str) {
+    #[cfg(windows)]
+    let _ = unsafe { windows::Win32::System::Console::AttachConsole(windows::Win32::System::Console::ATTACH_PARENT_PROCESS) };
+    let _ = std::io::Write::write_all(&mut std::io::stdout(), format!("{text}\n").as_bytes());
+}
+
 // The exit code when this program was started as the command.
 pub fn command() -> Option<i32> {
     let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     if args.first().map(String::as_str) != Some("--team") { return None; }
     let answer = run(&args[1..]).unwrap_or_else(|text| Answer { ok: false, text });
-    let _ = std::io::Write::write_all(&mut std::io::stdout(), format!("{}\n", answer.text.trim_end()).as_bytes());
+    say(answer.text.trim_end());
     Some(if answer.ok { 0 } else { 1 })
 }
 
 // ── The app ──────────────────────────────────────────────────────────
 
-fn shims(program: &str) -> [(&'static str, String); 2] {
-    let sh = program.replace('\\', "/").replace('\'', "'\\''");
+// `shared`: see show.rs.
+fn shims(program: &str, shared: &str) -> [(&'static str, String); 4] {
+    let sh = |path: &str| path.replace('\\', "/").replace('\'', "'\\''");
+    let cmd = |path: &str| path.replace('%', "%%");
+    let (sh, all) = (sh(program), sh(shared));
     [
         // Git Bash would change arguments that look like paths.
         ("xshell-team", format!("#!/bin/sh\nexport MSYS2_ARG_CONV_EXCL='*'\nexec '{sh}' --team \"$@\"\n")),
-        ("xshell-team.cmd", format!("@\"{}\" --team %*\r\n", program.replace('%', "%%"))),
+        ("xshell-team.cmd", format!("@\"{}\" --team %*\r\n", cmd(program))),
+        // Without MSYS2_ARG_CONV_EXCL: these are paths.
+        ("xshell-show", format!("#!/bin/sh\nexec '{sh}' --show '{all}' \"$@\"\n")),
+        ("xshell-show.cmd", format!("@\"{}\" --show \"{}\" %*\r\n", cmd(program), cmd(shared))),
     ]
 }
 
-fn install(bin: &Path, program: &str) -> std::io::Result<()> {
+fn install(bin: &Path, program: &str, shared: &str) -> std::io::Result<()> {
     std::fs::create_dir_all(bin)?;
-    for (name, text) in shims(program) {
+    for (name, text) in shims(program, shared) {
         if name.ends_with(".cmd") && !cfg!(windows) { continue; }
         let file = bin.join(name);
         if std::fs::read_to_string(&file).is_ok_and(|now| now == text) { continue; }
@@ -126,8 +139,9 @@ fn folder_for(root: &Path, tab: &str) -> std::io::Result<PathBuf> {
     Ok(dir)
 }
 
-// What an agent's tab needs for the command: every one, as it can be made the leader later.
-pub fn env(app: &tauri::AppHandle, tab: &str, path: Option<&std::ffi::OsStr>) -> Vec<(&'static str, std::ffi::OsString)> {
+// What a tab needs for the commands: every one, as its agent can be made the leader later. `tab`
+// is None when what runs in it can't be told apart from other tabs.
+pub fn env(app: &tauri::AppHandle, tab: Option<&str>, path: Option<&std::ffi::OsStr>) -> Vec<(&'static str, std::ffi::OsString)> {
     use tauri::Manager;
     let root = std::env::temp_dir().join("xshell-team").join(&app.config().identifier);
     // Left by the last run.
@@ -135,9 +149,11 @@ pub fn env(app: &tauri::AppHandle, tab: &str, path: Option<&std::ffi::OsStr>) ->
     CLEAN.call_once(|| { let _ = std::fs::remove_dir_all(&root); });
     let ready = || -> Result<_, String> {
         let bin = app.path().app_data_dir().map_err(|e| e.to_string())?.join("bin");
-        install(&bin, &std::env::current_exe().map_err(|e| e.to_string())?.to_string_lossy()).map_err(|e| e.to_string())?;
+        install(&bin, &std::env::current_exe().map_err(|e| e.to_string())?.to_string_lossy(), &crate::show::shared(app).to_string_lossy()).map_err(|e| e.to_string())?;
         let all = std::env::join_paths(std::iter::once(bin).chain(path.into_iter().flat_map(std::env::split_paths))).map_err(|e| e.to_string())?;
-        Ok(vec![("PATH", all), (FOLDER, folder_for(&root, tab).map_err(|e| e.to_string())?.into_os_string())])
+        let mut env = vec![("PATH", all)];
+        if let Some(tab) = tab { env.push((FOLDER, folder_for(&root, tab).map_err(|e| e.to_string())?.into_os_string())); }
+        Ok(env)
     };
     ready().unwrap_or_default()
 }
@@ -160,10 +176,11 @@ fn take(tab: &str, dir: &Path) -> Vec<Request> {
     found.into_iter().map(|f| f.1).collect()
 }
 
+pub fn folders() -> Vec<(String, PathBuf)> { FOLDERS.lock().unwrap().clone() }
+
 #[tauri::command(async)]
 pub fn take_team_requests() -> Vec<Request> {
-    let folders = FOLDERS.lock().unwrap().clone();
-    folders.iter().flat_map(|(tab, dir)| take(tab, dir)).collect()
+    folders().iter().flat_map(|(tab, dir)| take(tab, dir)).collect()
 }
 
 #[tauri::command(async)]
@@ -240,8 +257,10 @@ mod tests {
 
     #[test]
     fn the_command_can_be_run_from_a_path_with_spaces_and_quotes() {
-        let [(_, sh), (_, cmd)] = shims(r"C:\Program Files\it's 100%\x.exe");
+        let [(_, sh), (_, cmd), (_, show_sh), (_, show_cmd)] = shims(r"C:\Program Files\it's 100%\x.exe", r"C:\a b\100%");
         assert!(sh.contains(r"exec 'C:/Program Files/it'\''s 100%/x.exe' --team"));
         assert!(cmd.contains(r#"@"C:\Program Files\it's 100%%\x.exe" --team %*"#));
+        assert!(show_sh.contains(r"x.exe' --show 'C:/a b/100%' "));
+        assert!(show_cmd.contains(r#"x.exe" --show "C:\a b\100%%" %*"#));
     }
 }

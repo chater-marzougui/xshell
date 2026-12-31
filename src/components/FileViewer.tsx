@@ -88,7 +88,7 @@ export function FileViewer({ tabId, state, onChange, onRenamed, rootPath, repoRo
               onAddToPrompt={lines => onAddToPrompt(inRepo(active), lines)} />
           </div>
         )
-        : <FileBody key={active.path} tab={tabId} memory={memoryOf(active.path)} onKeep={() => onChange(s => openFile(s, active.path, { keep: true }))} path={active.path} rootPath={rootPath} target={state.target} visible={visible} theme={theme} rendered={picked[active.path] ?? (startsRendered(active.path) && !state.target)} onRendered={on => pick(active.path, on)} onOpen={path => onChange(s => openFile(s, path, { keep: true }))} onAddToPrompt={lines => onAddToPrompt(active.path, lines)} onSketchImage={onSketchImage} onSketchDrawing={onSketchDrawing} />}
+        : <FileBody key={active.path} tab={tabId} memory={memoryOf(active.path)} onKeep={() => onChange(s => openFile(s, active.path, { keep: true }))} path={active.path} rootPath={rootPath} target={state.target} visible={visible} theme={theme} rendered={picked[active.path] ?? ((active.rendered || startsRendered(active.path)) && !state.target)} onRendered={on => pick(active.path, on)} onOpen={path => onChange(s => openFile(s, path, { keep: true }))} onAddToPrompt={lines => onAddToPrompt(active.path, lines)} onSketchImage={onSketchImage} onSketchDrawing={onSketchDrawing} />}
     </>
   );
 }

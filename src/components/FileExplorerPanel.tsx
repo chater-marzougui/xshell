@@ -137,7 +137,7 @@ function Node({ item, depth, tick, activePath, onOpen, onContext, showTt, hideTt
 }
 
 export type ExplorerMode = "files" | "text";
-export type OpenPath = (path: string, opts?: { line?: number; keep?: boolean }) => void;
+export type OpenPath = (path: string, opts?: { line?: number; keep?: boolean; rendered?: boolean }) => void;
 
 interface PanelProps {
   rootPath: string;

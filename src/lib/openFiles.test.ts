@@ -55,3 +55,8 @@ test("changes to the same path in two repositories are two tabs", () => {
   expect(s.files.map(f => f.repo)).toEqual(["/p/web", "/p/api"]);
   expect(s.active).toBe(fileKey(s.files[1]));
 });
+
+test("a web page that is shown to the user is drawn, also when its text was open", () => {
+  const s = openFile(openFile(NO_FILES, "a.html"), "a.html", { keep: true, rendered: true });
+  expect(s.files).toEqual([{ path: "a.html", preview: false, rendered: true }]);
+});

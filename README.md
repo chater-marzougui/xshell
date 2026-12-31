@@ -92,6 +92,7 @@ More agents are on the way — the registry is built to grow.
 **Working with agents**
 - **Add to the prompt** (`Ctrl+L`): a file, or only the selected lines. Or drag files into the terminal.
 - **Clickable paths and links** in the terminal, with `Ctrl+click`.
+- **Files agents make for you open beside the terminal**: Markdown, web pages, PDFs, pictures. Agents do it with the command `xshell-show <file>`, which works in plain shells too. Web pages with scripts open in the browser. Claude Code is told about the command when it starts, Codex and opencode through a skill in `~/.agents/skills`. Turn it off in Settings.
 - **Search past chats** by what was said in them.
 - **Sketch pad** (`Ctrl+Shift+D`): draw, or draw on an image, and hand it to the agent. Agents can draw back.
 - **Tab groups**: right-click a tab to put it in a group with a name and a color. Click the name to fold the group; it then shows how many tabs it has and whether one needs you. Drag tabs in and out, or the whole group by its name.

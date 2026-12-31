@@ -94,6 +94,7 @@ interface TerminalTabProps {
   defaultShellId: string;
   fullscreenRendering: boolean;
   forceSyncOutput: boolean;
+  showAgentFiles: boolean;
   // Use the GPU-accelerated WebGL renderer for xterm.js. Default ON — it eliminates
   // subpixel seams in the half-block characters that Claude Code's startup banner uses,
   // and is generally a smoother render. Falls back to the DOM renderer automatically if
@@ -164,7 +165,7 @@ const MIN_TERMINAL = 200; // left for the terminal while the viewer is open; mat
 // panel is dragged to its widest, so it can cover almost the whole terminal but stay grabbable.
 const PANEL_EDGE_RESERVE = 76;
 
-export function TerminalTab({ tab, background, isActive, gitLazyPolling, gitChangesTree, fileExplorerOnStart, terminalBgColor, defaultFontSize, defaultShellId, fullscreenRendering, forceSyncOutput, webglRendering, terminalFontWeight, eagerInit, theme, projectEncodedName, showTerminalHeaderStats, onBranchSwitch, onAttention, onProgramStatus, onOutput, waiting }: TerminalTabProps) {
+export function TerminalTab({ tab, background, isActive, gitLazyPolling, gitChangesTree, fileExplorerOnStart, terminalBgColor, defaultFontSize, defaultShellId, fullscreenRendering, forceSyncOutput, showAgentFiles, webglRendering, terminalFontWeight, eagerInit, theme, projectEncodedName, showTerminalHeaderStats, onBranchSwitch, onAttention, onProgramStatus, onOutput, waiting }: TerminalTabProps) {
   const waitingRef = useRef(waiting);
   waitingRef.current = waiting;
   const containerRef = useRef<HTMLDivElement>(null);
@@ -218,7 +219,7 @@ export function TerminalTab({ tab, background, isActive, gitLazyPolling, gitChan
   // null = share the space evenly with the terminal, until the user drags the splitter.
   const [viewerWidth, setViewerWidth] = useState<number | null>(null);
   const openInViewer = useCallback<OpenPath>((path, opts) => changeFiles(s => openFile(s, path, opts)), [changeFiles]);
-  useEffect(() => onShowFile(tab.id, path => openInViewer(path, { keep: true })), [tab.id, openInViewer]);
+  useEffect(() => onShowFile(tab.id, path => openInViewer(path, { keep: true, rendered: true })), [tab.id, openInViewer]);
   const [repoRoot, setRepoRoot] = useState(tab.projectPath || "");
   useEffect(() => {
     if (tab.projectPath) invoke<string>("get_git_root", { cwd: tab.projectPath }).then(setRepoRoot).catch(() => {});
@@ -634,7 +635,7 @@ export function TerminalTab({ tab, background, isActive, gitLazyPolling, gitChan
         // user's default shell setting, so claude runs under the shell the user picked.
         const effectiveShellId = tabRef.current.shellId || (shellMode === "claude" ? defaultShellId : null);
         const shellCommand = effectiveShellId ? (getShellById(effectiveShellId)?.command || null) : null;
-        await invoke("spawn_terminal", { id, sessionId: tabRef.current.sessionId || null, cwd: tabRef.current.projectPath || ".", cols: term.cols, rows: term.rows, shellMode, shellCommand, shellId: effectiveShellId, agent: tabRef.current.agent || null, leads: !!tabRef.current.leads, askOnly: !!tabRef.current.source?.close, fullscreenRendering, forceSyncOutput, onData, onExit });
+        await invoke("spawn_terminal", { id, sessionId: tabRef.current.sessionId || null, cwd: tabRef.current.projectPath || ".", cols: term.cols, rows: term.rows, shellMode, shellCommand, shellId: effectiveShellId, agent: tabRef.current.agent || null, leads: !!tabRef.current.leads, askOnly: !!tabRef.current.source?.close, fullscreenRendering, forceSyncOutput, showFiles: showAgentFiles, onData, onExit });
         // Typed rather than passed to the shell: it is in the history to connect again.
         if (tabRef.current.sshHost) await invoke("write_terminal", { id, data: `ssh ${tabRef.current.sshHost}\r` });
         if (shells.get(id) === "starting") typeWhenStarted(id, tabRef.current);
