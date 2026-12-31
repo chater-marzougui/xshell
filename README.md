@@ -102,6 +102,7 @@ More agents are on the way — the registry is built to grow.
 - **Handover**: lets an orchestrator take over work that exists already. Press **Hand over** in the team panel, say what exists and tick the older chats it may ask. It asks them, writes what it learned to `.agents/team-notes-<team>.md` in its own folder, with the source of each point, and hands out no work until you have checked the notes and pressed **Take over**. Older Claude Code and opencode chats are reopened in plan mode, and the panel warns when a project's changed files are not the same as before.
 - **Live status** on each tab for Claude Code, Codex and opencode, with pixel animations while they work: flame, pan, potion, rocket, hammer, cup, Kamehameha, Rasengan and bars.
 - **Windows notifications** when an agent finishes or needs you, with the start of its answer or question (Claude Code, Codex and opencode; questions only for Claude Code), and a **number on the taskbar icon**.
+- **Idle agents sleep** to save memory. After an hour without work, an agent in a tab you are not looking at is ended, with its helper programs, and the tab shows a moon. Open the tab and the chat goes on. Agents that work, ask something, have unsent text, lead a team, planned work for later or still run a command stay awake. Choose the time, how many recent tabs stay awake and whether pinned tabs sleep in **Settings → Behavior**, or right-click a tab for **Sleep now** and **Always keep awake**.
 - **The PC stays awake** while an agent works, and xshell **asks before closing**.
 
 **Git**

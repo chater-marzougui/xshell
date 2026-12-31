@@ -244,6 +244,7 @@ export function useTeamWork(options: Options): TeamWork {
       // After a restart nothing happens before the user goes on with the leader.
       const led = stateOf(leader) !== "starting";
       for (const m of members) {
+        if (isOpen(m.tab.id)) started.current.delete(m.tab.id); // it may be put to sleep, and is started again then
         const items = (workRef.current[team.id] ?? EMPTY).out.filter(o => o.to === m.tab.id);
         if (!items.length) continue;
         const member = memberOf(m), held = hold(items[0], workRef.current[team.id], member);

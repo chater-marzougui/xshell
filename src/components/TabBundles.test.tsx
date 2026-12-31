@@ -112,3 +112,19 @@ test("a Claude chat of a group becomes its orchestrator from the menu, and stops
   click(find(items[3], "Stop being orchestrator")!);
   expect(actions.setLeader).toHaveBeenLastCalledWith("x", undefined);
 });
+test("the menu of a chat puts it to sleep or keeps it awake, and one that sleeps shows it", () => {
+  const chat = (id: string, more: Partial<Tab> = {}) => tab(id, { shellMode: "claude", sessionId: `s-${id}`, projectPath: "/p", ...more });
+  const list = [chat("a"), chat("b", { asleep: true }), chat("c", { staysAwake: true })], onSleep = vi.fn(), onStayAwake = vi.fn();
+  const { host } = bar({ tabs: list, entries: list.map(t => ({ kind: "tab", id: t.id, tab: t })), bundles: [], onSleep, onStayAwake, visibleTabIds: ["c"] });
+  const [a, b, c] = host.querySelectorAll(".tab-item");
+  const named = (el: Element, name: string) => menu(el).find(i => i.textContent === name);
+  expect([a, b, c].map(e => !!e.querySelector("[aria-label=Asleep]"))).toEqual([false, true, false]);
+  click(named(a, "Sleep now")!);
+  expect(onSleep).toHaveBeenCalledWith("a");
+  expect(named(b, "Sleep now")).toBeUndefined();
+  expect(named(c, "Sleep now")).toBeUndefined();
+  click(named(a, "Always keep awake")!);
+  expect(onStayAwake).toHaveBeenLastCalledWith("a", true);
+  click(named(c, "Let it sleep when idle")!);
+  expect(onStayAwake).toHaveBeenLastCalledWith("c", false);
+});

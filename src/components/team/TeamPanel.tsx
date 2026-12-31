@@ -72,7 +72,7 @@ function Member({ tab, status, reports, projectIcons, active, onOpen, onRenew, d
     const result = await sendPrompt(tab.id, text, anyway).catch(() => "closed" as const);
     if (result === "sent") { userTalked(tab.id, text.trim()); setSent(text.trim()); setText(""); }
     else if (result === "unsent") setProblem({ text: UNSENT, retry: true });
-    else if (result === "closed") setProblem({ text: "This agent is not running. Open its tab to start it." });
+    else if (result === "closed") setProblem({ text: tab.asleep ? "This agent is asleep. Open its tab to wake it." : "This agent is not running. Open its tab to start it." });
   };
   const renew = () => { if (hasUnsent(tab.id)) setProblem({ text: UNSENT }); else onRenew(); };
   const last = working && sent ? `You: ${sent}` : excerpt(said ?? "");
@@ -85,11 +85,11 @@ function Member({ tab, status, reports, projectIcons, active, onOpen, onRenew, d
         {icon}
         <button className="team-title truncate" title={`Open ${title}`} onClick={onOpen}>{title}</button>
         <StatusDot status={status} of={tab.id} />
-        <span className={`team-state ${state}`}>{STATE_LABEL[state]}</span>
+        <span className={`team-state ${state}`}>{tab.asleep ? "Asleep" : STATE_LABEL[state]}</span>
       </div>
       {(subtitle || role) && <div className="team-project">{role && <strong>{role}</strong>}{subtitle}</div>}
       </div>
-      <div className="team-last">{last || (state === "starting" ? "Open its tab: it may still be starting, or ask something first." : "Nothing said yet.")}</div>
+      <div className="team-last">{last || (tab.asleep ? "Open its tab to wake it." : state === "starting" ? "Open its tab: it may still be starting, or ask something first." : "Nothing said yet.")}</div>
       {children}
       <div className="team-acts">
         <button className={`btn ${state === "waiting" ? "btn-primary" : ""}`} onClick={onOpen}>{state === "waiting" ? "Answer" : "Open tab"}</button>
@@ -146,7 +146,7 @@ export function TeamPanel({ team, members, tabStatus, reporting, projectIcons, a
         <span className="team-mark" style={{ background: team.color }} />
         <strong className="truncate">{team.name}</strong>
         <button className="btn" onClick={onAdd}>Add</button>
-        <button className="tab-action-btn" aria-label="Hide the team panel" title="Hide. Right-click the team's name in the tab bar to show it again." onClick={onHide}><X size={13} /></button>
+        <button className="tab-action-btn" aria-label="Hide the team panel" title="Hide" onClick={onHide}><X size={13} /></button>
       </div>
       {leader && <FlowOverview messages={teamWork.messages[team.id] ?? NO_MESSAGES} leader={leader} members={agents} projectIcons={projectIcons} shown={flowShown} onToggle={onFlow} />}
       {leader && (

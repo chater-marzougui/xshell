@@ -1,4 +1,6 @@
 import type { LeftoverMode } from "../lib/leftovers";
+import { DEFAULT_SLEEP, type SleepSettings } from "../lib/idleSleep";
+import { SleepKeep, SleepTime } from "./SleepSettings";
 import type { CustomShortcuts } from "../lib/shortcuts";
 import { ThemeSettings } from "./appearance/ThemeSettings";
 import { FontSettings } from "./appearance/FontSettings";
@@ -74,6 +76,8 @@ interface SettingsViewProps {
   keepAwake: boolean;
   onSetKeepAwake: (enabled: boolean) => void;
   askBeforeClosing: boolean;
+  idleSleep: SleepSettings;
+  onSetIdleSleep: (next: SleepSettings) => void;
   showAgentFiles: boolean;
   onSetShowAgentFiles: (enabled: boolean) => void;
   onSetAskBeforeClosing: (enabled: boolean) => void;
@@ -190,7 +194,7 @@ export function Section({ title, description, children }: { title: string; descr
   );
 }
 
-export function SettingsView({ working = [], defaultAgent, onSetDefaultAgent, gitLazyPolling, onSetGitLazyPolling, gitChangesTree, onSetGitChangesTree, fileExplorerOnStart, onSetFileExplorerOnStart, contextTreeEnabled, onSetContextTreeEnabled, terminalBgColor, onSetTerminalBgColor, defaultTerminalFontSize, onSetDefaultTerminalFontSize, notifications, checkRemote, onSetCheckRemote, leftoverMode, onSetLeftoverMode, onSetNotifications, alwaysOnTop, onSetAlwaysOnTop, defaultShell, onSetDefaultShell, fullscreenRendering, onSetFullscreenRendering, forceSyncOutput, onSetForceSyncOutput, webglRendering, onSetWebglRendering, terminalFontWeight, onSetTerminalFontWeight, eagerInitTabs, onSetEagerInitTabs, showRateLimitInSidebar, onSetShowRateLimitInSidebar, showSessionRowMetrics, onSetShowSessionRowMetrics, showSessionRowMetricsCodex, onSetShowSessionRowMetricsCodex, showSessionRowMetricsOpencode, onSetShowSessionRowMetricsOpencode, showRateLimitInSidebarCodex, onSetShowRateLimitInSidebarCodex, showTerminalHeaderStats, onSetShowTerminalHeaderStats, showProjectStatsChart, onSetShowProjectStatsChart, onSetShortcuts, keepAwake, onSetKeepAwake, askBeforeClosing, onSetAskBeforeClosing, showAgentFiles, onSetShowAgentFiles, taskbarBadge, onSetTaskbarBadge, updateInfo }: SettingsViewProps) {
+export function SettingsView({ working = [], defaultAgent, onSetDefaultAgent, gitLazyPolling, onSetGitLazyPolling, gitChangesTree, onSetGitChangesTree, fileExplorerOnStart, onSetFileExplorerOnStart, contextTreeEnabled, onSetContextTreeEnabled, terminalBgColor, onSetTerminalBgColor, defaultTerminalFontSize, onSetDefaultTerminalFontSize, notifications, checkRemote, onSetCheckRemote, leftoverMode, onSetLeftoverMode, onSetNotifications, alwaysOnTop, onSetAlwaysOnTop, defaultShell, onSetDefaultShell, fullscreenRendering, onSetFullscreenRendering, forceSyncOutput, onSetForceSyncOutput, webglRendering, onSetWebglRendering, terminalFontWeight, onSetTerminalFontWeight, eagerInitTabs, onSetEagerInitTabs, showRateLimitInSidebar, onSetShowRateLimitInSidebar, showSessionRowMetrics, onSetShowSessionRowMetrics, showSessionRowMetricsCodex, onSetShowSessionRowMetricsCodex, showSessionRowMetricsOpencode, onSetShowSessionRowMetricsOpencode, showRateLimitInSidebarCodex, onSetShowRateLimitInSidebarCodex, showTerminalHeaderStats, onSetShowTerminalHeaderStats, showProjectStatsChart, onSetShowProjectStatsChart, onSetShortcuts, keepAwake, onSetKeepAwake, askBeforeClosing, onSetAskBeforeClosing, idleSleep = DEFAULT_SLEEP, onSetIdleSleep, showAgentFiles, onSetShowAgentFiles, taskbarBadge, onSetTaskbarBadge, updateInfo }: SettingsViewProps) {
   const [active, setActive] = useState<Category>("appearance");
   const [wizardOpen, setWizardOpen] = useState(false);
   // Has the user run the wizard? Drives the disabled-state of the rate-limit + session-row
@@ -479,6 +483,20 @@ export function SettingsView({ working = [], defaultAgent, onSetDefaultAgent, gi
                 </SettingRow>
                 <SettingRow title="Ask before closing xshell" description="When an agent is still working. Closing ends it.">
                   <Toggle label="Ask before closing xshell" checked={askBeforeClosing} onChange={onSetAskBeforeClosing} />
+                </SettingRow>
+              </Section>
+              <Section title="Idle agents" description="An idle agent and its helper programs can hold hundreds of MB. Asleep they hold none, and the chat goes on when you open its tab.">
+                <SettingRow title="Put idle agents to sleep" description="Only tabs you are not looking at. Never one that works, asks you something, has unsent text, leads a team, has planned work or still runs a command such as a dev server.">
+                  <Toggle label="Put idle agents to sleep" checked={idleSleep.on} onChange={on => onSetIdleSleep({ ...idleSleep, on })} />
+                </SettingRow>
+                <SettingRow title="After" description="How long an agent has to be idle.">
+                  <SleepTime value={idleSleep} onChange={onSetIdleSleep} />
+                </SettingRow>
+                <SettingRow title="Always keep awake" description="Not counting tabs on the screen. For single tabs, use Always keep awake in the right-click menu of the tab.">
+                  <SleepKeep value={idleSleep} onChange={onSetIdleSleep} />
+                </SettingRow>
+                <SettingRow title="Pinned tabs too" description="Turn this off to keep pinned tabs awake.">
+                  <Toggle label="Pinned tabs too" checked={idleSleep.pinned} onChange={pinned => onSetIdleSleep({ ...idleSleep, pinned })} disabled={!idleSleep.on} />
                 </SettingRow>
               </Section>
               <Section title="Git" description="For the projects you have open.">

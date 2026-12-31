@@ -11,7 +11,7 @@ use tauri::Manager;
 pub const MARK: &str = "XSHELL_TAB";
 
 // Agents end by themselves, or are a service shared by several tabs.
-const AGENTS: [&str; 5] = ["claude", "codex", "cursor-agent", "opencode", "agy"];
+pub const AGENTS: [&str; 5] = ["claude", "codex", "cursor-agent", "opencode", "agy"];
 const SHELLS: [&str; 10] = ["bash", "sh", "zsh", "fish", "cmd", "powershell", "pwsh", "conhost", "openconsole", "env"];
 
 #[derive(Debug, Clone, Default)]
@@ -23,7 +23,7 @@ pub struct Leftover { tab: String, names: Vec<String>, ports: Vec<u16>, folder: 
 // The mark includes the app, so that a test build does not touch the tabs of the installed one.
 pub fn mark(app: &tauri::AppHandle, tab: &str) -> String { format!("{}:{tab}", app.config().identifier) }
 
-fn base(name: &str) -> String { name.to_lowercase().trim_end_matches(".exe").to_string() }
+pub fn base(name: &str) -> String { name.to_lowercase().trim_end_matches(".exe").to_string() }
 
 // Marked programs that may be stopped. Not: anything with a window (an editor opened from the
 // tab), agents, and whatever those started.
@@ -68,6 +68,18 @@ fn processes(prefix: &str) -> Vec<Proc> {
         name: p.name().to_string_lossy().into_owned(),
         tab: p.environ().iter().find_map(|e| Some(e.to_str()?.strip_prefix(MARK)?.strip_prefix('=')?.strip_prefix(prefix)?.to_string())),
         cwd: p.cwd().map(|c| c.to_string_lossy().into_owned()).unwrap_or_default(),
+    }).collect()
+}
+
+// For sleep.rs. `ours`: it has the mark of the tab.
+pub fn with_start(mark: &str) -> Vec<crate::sleep::Proc> {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+    let Ok(mut system) = System::new() else { return vec![] };
+    system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_environ(UpdateKind::Always));
+    let marked = format!("{MARK}={mark}");
+    system.processes().iter().map(|(pid, p)| crate::sleep::Proc {
+        pid: pid.as_u32(), parent: p.parent().map(|p| p.as_u32()), name: p.name().to_string_lossy().into_owned(), start: p.start_time(),
+        ours: p.environ().iter().any(|e| e.to_str() == Some(marked.as_str())),
     }).collect()
 }
 

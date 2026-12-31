@@ -116,7 +116,7 @@ async function list(work: Work, { name, members }: TeamView, io: Io): Promise<st
   const rows = await Promise.all(members.map(async ({ tab, handle, state }) => {
     const said = state === "working" ? null : excerpt(await io.lastWords(tab, state === "waiting") ?? "");
     const held = work.out.filter(o => o.to === tab.id);
-    return [`${handle}: ${STATE_LABEL[state === "done" ? "ready" : state]} (${AGENTS[tab.agent || "claude"].label}, ${tab.projectPath}${tab.source ? `, older chat "${tab.title}"${tab.source.last ? `, last used ${tab.source.last.slice(0, 10)}` : ""}, only for questions` : ""})`,
+    return [`${handle}: ${tab.asleep ? "Asleep, a prompt wakes it" : STATE_LABEL[state === "done" ? "ready" : state]} (${AGENTS[tab.agent || "claude"].label}, ${tab.projectPath}${tab.source ? `, older chat "${tab.title}"${tab.source.last ? `, last used ${tab.source.last.slice(0, 10)}` : ""}, only for questions` : ""})`,
       ...(said ? [`  ${state === "waiting" ? "Asks the user" : "Last said"}: ${said}`] : []),
       ...held.map(o => `  Held${o.fresh ? ", in a new conversation" : ""}${o.text && `, begins with: ${o.text.trim().slice(0, 160).replace(/\s+/g, " ")}`}`)].join("\n");
   }));

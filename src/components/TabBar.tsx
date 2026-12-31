@@ -1,6 +1,6 @@
 import { Fragment, useState, useEffect, useRef, useLayoutEffect, useCallback, useMemo } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { X, Minus, Square, X as XIcon, Plus, ChevronDown, ChevronLeft, ChevronRight, Network, Pin, Users, Terminal as TerminalIcon, Command, Settings, Bot } from "lucide-react";
+import { X, Minus, Square, X as XIcon, Plus, ChevronDown, ChevronLeft, ChevronRight, Moon, Network, Pin, Users, Terminal as TerminalIcon, Command, Settings, Bot } from "lucide-react";
 import { ShellIcon } from "./ShellIcon";
 import { RunMenu } from "./RunMenu";
 import { AGENT_IDS, AGENTS, AgentIcon, type AgentId } from "../agents";
@@ -16,6 +16,7 @@ import { ClaudeChatIcon } from "./ClaudeChatIcon";
 import { useProjectImage } from "../hooks/useProjectImage";
 import { useAppearance } from "../lib/appearance";
 import { iconColor, lineColors } from "../lib/projectColor";
+import { canSleep } from "../lib/idleSleep";
 import { groupStatus, type TabStatus } from "../lib/tabStatus";
 import { WorkingSprite } from "./WorkingSprite";
 import { tabLabels } from "../lib/tabNames";
@@ -58,6 +59,8 @@ function RenameInput({ name, onDone, label = "Tab name", placeholder = "Automati
 }
 
 // `of`: the tab, so that its working animation is the same wherever it is shown.
+const NO_IDS: string[] = [];
+
 export function StatusDot({ status, of }: { status?: TabStatus; of?: string }) {
   return status ? <span className={`tab-status tab-status-${status}`} role="status" aria-label={STATUS_LABEL[status]} title={STATUS_LABEL[status]}>{status === "working" && <WorkingSprite run={of} />}</span> : null;
 }
@@ -101,6 +104,9 @@ export type TabBarEntry = { kind: "tab"; id: string; tab: Tab } | { kind: "group
 
 interface TabBarProps {
   leftovers?: React.ReactNode;
+  onSleep?: (tabId: string) => void; // ends its agent until the tab is opened
+  onStayAwake?: (tabId: string, on: boolean) => void;
+  visibleTabIds?: string[];
   tabStatus: Record<string, TabStatus>;
   tabs: Tab[];
   entries: TabBarEntry[];
@@ -310,7 +316,7 @@ function TabTooltip({ text, rect }: { text: string; rect: DOMRect }) {
 
 const NO_BUNDLES: Bundle[] = [];
 
-export function TabBar({ onPinTab, onRenameTab, leftovers, tabStatus, tabs, entries, bundles = NO_BUNDLES, bundleActions, onNewTeam, closingTabIds, activeTabId, selectedProject, hoveredProjectPath, linkedProjectPath, activeTabProject, openSessionIds, projectIcons, pinnedProjects, sidebarCollapsed, defaultShell, installedAgents, updateAvailable, onExpandSidebar, onSelectTab, onCloseTab, onReorderTabs, onNewChat, onNewChatInActive, onNewShellInContext, onOpenSession, onNewShell, onRenameGroup, onGoHome, onOpenSettings, onToggleSidebar, onRunCommand, onSaveCommands }: TabBarProps) {
+export function TabBar({ onSleep, onStayAwake, visibleTabIds = NO_IDS, onPinTab, onRenameTab, leftovers, tabStatus, tabs, entries, bundles = NO_BUNDLES, bundleActions, onNewTeam, closingTabIds, activeTabId, selectedProject, hoveredProjectPath, linkedProjectPath, activeTabProject, openSessionIds, projectIcons, pinnedProjects, sidebarCollapsed, defaultShell, installedAgents, updateAvailable, onExpandSidebar, onSelectTab, onCloseTab, onReorderTabs, onNewChat, onNewChatInActive, onNewShellInContext, onOpenSession, onNewShell, onRenameGroup, onGoHome, onOpenSettings, onToggleSidebar, onRunCommand, onSaveCommands }: TabBarProps) {
   const appWindow = getCurrentWindow();
   const highlightPath = hoveredProjectPath || linkedProjectPath || selectedProject?.path || null;
   const [dropdown, setDropdown] = useState<{ rect: DOMRect; el: HTMLElement } | null>(null);
@@ -524,9 +530,9 @@ export function TabBar({ onPinTab, onRenameTab, leftovers, tabStatus, tabs, entr
             const isRawShell = tab.shellMode === "raw";
             const { title: displayTitle, subtitle: displaySubtitle, icon } = tabLook(tab, projectIcons, !!matches);
             const isRenaming = renamingId === tab.id;
-            const tooltipText = displaySubtitle ? `${displayTitle} — ${displaySubtitle}` : displayTitle;
+            const tooltipText = `${displayTitle}${displaySubtitle ? ` — ${displaySubtitle}` : ""}${tab.asleep ? ". Asleep: open it to go on" : ""}`;
             return (
-              <Fragment key={tab.id}>{label}<div data-idx={i} data-block={pieceOf(entry)} data-drag-id={tab.id} className={`tab-item ${tab.id === activeTabId ? "active" : ""} ${isClosing ? "tab-closing" : ""} ${isRawShell ? "tab-raw-shell" : `tab-agent-${tab.agent || "claude"}`} ${isDragging ? "tab-dragging" : ""}`} onPointerDown={(e) => onEntryPointerDown(e, i)} onClick={() => { if (!isClosing && !isRenaming) onSelectTab(tab.id); }} onDoubleClick={() => { if (!isClosing) startRename(tab.id); }} onContextMenu={(e) => { if (isClosing) e.preventDefault(); else openMenu(e, tab.id, tab); }} onMouseEnter={(e) => { if (!isRenaming) setTooltip({ text: tooltipText, rect: e.currentTarget.getBoundingClientRect() }); }} onMouseLeave={() => setTooltip(null)}>
+              <Fragment key={tab.id}>{label}<div data-idx={i} data-block={pieceOf(entry)} data-drag-id={tab.id} className={`tab-item ${tab.asleep ? "asleep" : ""} ${tab.id === activeTabId ? "active" : ""} ${isClosing ? "tab-closing" : ""} ${isRawShell ? "tab-raw-shell" : `tab-agent-${tab.agent || "claude"}`} ${isDragging ? "tab-dragging" : ""}`} onPointerDown={(e) => onEntryPointerDown(e, i)} onClick={() => { if (!isClosing && !isRenaming) onSelectTab(tab.id); }} onDoubleClick={() => { if (!isClosing) startRename(tab.id); }} onContextMenu={(e) => { if (isClosing) e.preventDefault(); else openMenu(e, tab.id, tab); }} onMouseEnter={(e) => { if (!isRenaming) setTooltip({ text: tooltipText, rect: e.currentTarget.getBoundingClientRect() }); }} onMouseLeave={() => setTooltip(null)}>
                 {showDropBefore && <div className="tab-drop-line tab-drop-line-before" />}{!bundle && lineBefore(pieceOf(entry))}
                 <ProjectLine paths={[tab.projectPath]} projectIcons={projectIcons} />
                 {bundleLine}
@@ -539,6 +545,7 @@ export function TabBar({ onPinTab, onRenameTab, leftovers, tabStatus, tabs, entr
                   {displaySubtitle && <span className="tab-item-project">{displaySubtitle}</span>}
                 </div>
                 <StatusDot status={tabStatus[tab.id]} of={tab.id} />
+                {tab.asleep && <Moon size={11} className="tab-asleep" aria-label="Asleep" />}
                 {tab.pinned
                   ? <Pin size={11} className="tab-pin" aria-label="Pinned" />
                   : <div className="tab-item-close" onDoubleClick={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onCloseTab(tab.id); }}>
@@ -584,6 +591,8 @@ export function TabBar({ onPinTab, onRenameTab, leftovers, tabStatus, tabs, entr
         <TabMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={[
           ["Rename", () => startRename(menu.id)],
           menu.tab && [menu.tab.pinned ? "Unpin" : "Pin", () => onPinTab(menu.id, !menu.tab!.pinned)],
+          !!onSleep && !!menu.tab && canSleep(menu.tab) && !visibleTabIds.includes(menu.id) && ["Sleep now", () => onSleep(menu.id)],
+          !!onStayAwake && !!menu.tab && menu.tab.shellMode !== "raw" && [menu.tab.staysAwake ? "Let it sleep when idle" : "Always keep awake", () => onStayAwake(menu.id, !menu.tab!.staysAwake)],
           ...bundleItems(menu.id, menu.tab),
           !menu.tab?.pinned && ["Close", () => onCloseTab(menu.id)],
         ]} />

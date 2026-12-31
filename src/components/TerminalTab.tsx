@@ -123,6 +123,7 @@ interface TerminalTabProps {
   onProgramStatus: (tabId: string, state: LiveState | undefined) => void;
   // A Cursor or Antigravity tab printed something.
   onOutput: (tabId: string) => void;
+  onWake: (tabId: string) => void; // its agent starts after a sleep
   waiting: boolean; // its agent asks the user something
 }
 
@@ -165,7 +166,7 @@ const MIN_TERMINAL = 200; // left for the terminal while the viewer is open; mat
 // panel is dragged to its widest, so it can cover almost the whole terminal but stay grabbable.
 const PANEL_EDGE_RESERVE = 76;
 
-export function TerminalTab({ tab, background, isActive, gitLazyPolling, gitChangesTree, fileExplorerOnStart, terminalBgColor, defaultFontSize, defaultShellId, fullscreenRendering, forceSyncOutput, showAgentFiles, webglRendering, terminalFontWeight, eagerInit, theme, projectEncodedName, showTerminalHeaderStats, onBranchSwitch, onAttention, onProgramStatus, onOutput, waiting }: TerminalTabProps) {
+export function TerminalTab({ tab, background, isActive, gitLazyPolling, gitChangesTree, fileExplorerOnStart, terminalBgColor, defaultFontSize, defaultShellId, fullscreenRendering, forceSyncOutput, showAgentFiles, webglRendering, terminalFontWeight, eagerInit, theme, projectEncodedName, showTerminalHeaderStats, onBranchSwitch, onAttention, onProgramStatus, onOutput, onWake, waiting }: TerminalTabProps) {
   const waitingRef = useRef(waiting);
   waitingRef.current = waiting;
   const containerRef = useRef<HTMLDivElement>(null);
@@ -186,6 +187,8 @@ export function TerminalTab({ tab, background, isActive, gitLazyPolling, gitChan
   onAttentionRef.current = onAttention;
   const onOutputRef = useRef(onOutput);
   onOutputRef.current = onOutput;
+  const onWakeRef = useRef(onWake);
+  onWakeRef.current = onWake;
   const outputRef = useRef(outputReporter());
   // Loading state: true from spawn until the PTY emits its first byte. That window covers
   // Node.js boot + claude TUI first paint — the "blank screen" the user sees before claude
@@ -360,6 +363,9 @@ export function TerminalTab({ tab, background, isActive, gitLazyPolling, gitChan
 
   useEffect(() => {
     if (!containerRef.current) return;
+    sawFirstOutputRef.current = false;
+    setIsInitializing(true);
+    setError(null);
 
     // Rendering tactic: a real programming font (bundled JetBrains Mono, or an installed
     // Nerd Font if present) at NORMAL line-height. The old Consolas + lineHeight:1.3 combo was
@@ -523,7 +529,7 @@ export function TerminalTab({ tab, background, isActive, gitLazyPolling, gitChan
             fitAddon.fit();
             spawnBackend(term, fitAddon);
           });
-        } else if (eagerInit) {
+        } else if (eagerInit && !tabRef.current.asleep) {
           // Host is hidden (e.g. parked while another tab is active) but the user opted
           // into eager init — spawn anyway. xterm boots at its default 80x24; the
           // ResizeObserver + IntersectionObserver below will fit + send a SIGWINCH the
@@ -575,6 +581,7 @@ export function TerminalTab({ tab, background, isActive, gitLazyPolling, gitChan
     async function spawnBackend(term: Terminal, _fitAddon: FitAddon) {
       let stopReceiving = () => {};
       const id = tabRef.current.id;
+      if (tabRef.current.asleep) onWakeRef.current(id);
 
       // Transport: PTY output arrives as RAW BYTES over a Tauri Channel
       // (binary ArrayBuffer, no JSON event + no utf8-lossy round-trip), pre-coalesced on the
@@ -698,7 +705,7 @@ export function TerminalTab({ tab, background, isActive, gitLazyPolling, gitChan
       if (webglAddonRef.current) { webglAddonRef.current.dispose(); webglAddonRef.current = null; }
       term.dispose();
     };
-  }, []);
+  }, [tab.naps]); // sleeping ends the program and the terminal; both start anew when the tab is shown
 
   // Apply font-weight changes live. Setting `term.options.fontWeight` (and the matching
   // bold derivation) triggers an xterm internal redraw — and under the WebGL renderer it

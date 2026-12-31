@@ -79,3 +79,20 @@ test("the terminal background follows the theme until one is picked", async () =
   expect(set).toHaveBeenCalledWith("#1c1c1b");
   setAppearance({ themeId: "dark" });
 });
+
+test("when idle agents sleep can be chosen, also in minutes of your own", async () => {
+  const change = vi.fn(), sleep = { on: true, minutes: 60, pinned: true, keep: 1 };
+  const host = await behavior("Windows", undefined, { idleSleep: sleep, onSetIdleSleep: change });
+  const pick = (label: string, value: string) => act(() => { const el = host.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)!; el.value = value; el.dispatchEvent(new Event("change", { bubbles: true })); });
+  pick("Sleep after", "30");
+  expect(change).toHaveBeenLastCalledWith({ ...sleep, minutes: 30 });
+  pick("Always keep awake", "3");
+  expect(change).toHaveBeenLastCalledWith({ ...sleep, keep: 3 });
+  pick("Sleep after", "own");
+  const own = host.querySelector<HTMLInputElement>("input[aria-label=Minutes]")!;
+  act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(own, "45"); own.dispatchEvent(new Event("input", { bubbles: true })); });
+  act(() => { own.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  expect(change).toHaveBeenLastCalledWith({ ...sleep, minutes: 45 });
+  act(() => host.querySelector<HTMLInputElement>("input[aria-label='Pinned tabs too']")!.click());
+  expect(change).toHaveBeenLastCalledWith({ ...sleep, pinned: false });
+});
